@@ -18,14 +18,17 @@ const LIMITE_SEM_VIDEO: Duration = Duration::from_secs(10);
 const TIPO_FORMATO: u8 = 0;
 const TIPO_QUADRO: u8 = 1;
 const TIPO_ESTADO: u8 = 2;
+const TIPO_PROPORCAO: u8 = 3;
 
 #[derive(Default)]
 struct Interno {
     /// Último estado e último formato: repetidos quando a tela pede para recomeçar.
     estado: Option<Bytes>,
     formato: Option<Bytes>,
+    proporcao: Option<Bytes>,
     estado_novo: bool,
     formato_novo: bool,
+    proporcao_nova: bool,
     quadros: VecDeque<Bytes>,
     esperar_chave: bool,
     /// Muda a cada recomeço, para um pedido da tela antiga não levar o vídeo da nova.
@@ -51,6 +54,14 @@ impl Fila {
         self.com(|i| {
             i.estado = Some(mensagem(TIPO_ESTADO, corpo.as_bytes()));
             i.estado_novo = true;
+        });
+    }
+
+    /// Largura dividida por altura da imagem real, tirada do vídeo principal.
+    pub fn proporcao(&self, valor: f64) {
+        self.com(|i| {
+            i.proporcao = Some(mensagem(TIPO_PROPORCAO, &valor.to_be_bytes()));
+            i.proporcao_nova = true;
         });
     }
 
@@ -90,6 +101,7 @@ impl Fila {
             i.leitor += 1;
             i.estado_novo = i.estado.is_some();
             i.formato_novo = i.formato.is_some();
+            i.proporcao_nova = i.proporcao.is_some();
             i.quadros.clear();
             i.esperar_chave = true;
         });
@@ -108,6 +120,9 @@ impl Fila {
         let mut out = Vec::new();
         if std::mem::take(&mut i.estado_novo) {
             out.extend_from_slice(i.estado.as_deref().unwrap_or_default());
+        }
+        if std::mem::take(&mut i.proporcao_nova) {
+            out.extend_from_slice(i.proporcao.as_deref().unwrap_or_default());
         }
         if std::mem::take(&mut i.formato_novo) {
             out.extend_from_slice(i.formato.as_deref().unwrap_or_default());
@@ -226,8 +241,37 @@ fn enviar(sessao: &Demuxed, q: &VideoFrame, fila: &Fila, tem_formato: &mut bool)
     fila.quadro(q.is_random_access_point(), q.timestamp().elapsed() * 100 / 9, q.data());
 }
 
+/// O vídeo secundário costuma vir espremido (ex.: 704x576 de uma imagem 16:9). Consulta o principal, que tem a
+/// proporção certa. Só é chamada depois que a câmera aceitou o login, para não repetir uma senha recusada.
+async fn consultar_proporcao(cam: Camera, senha: String, fila: Arc<Fila>) {
+    let consulta = async {
+        let mut sessao = abrir(&cam, Fluxo::Principal, &senha).await.ok()?;
+        loop {
+            // Alguns modelos só informam as dimensões junto com o vídeo.
+            if let Some(v) = sessao.streams().iter().find_map(|s| match s.parameters() {
+                Some(ParametersRef::Video(p)) => razao(p),
+                _ => None,
+            }) {
+                return Some(v);
+            }
+            sessao.next().await?.ok()?;
+        }
+    };
+    if let Ok(Some(v)) = timeout(LIMITE_CONEXAO, consulta).await {
+        fila.proporcao(v);
+    }
+}
+
+fn razao(p: &VideoParameters) -> Option<f64> {
+    let (l, a) = p.pixel_dimensions();
+    let (pl, pa) = p.pixel_aspect_ratio().filter(|(l, a)| *l > 0 && *a > 0).unwrap_or((1, 1));
+    let r = f64::from(l) * f64::from(pl) / (f64::from(a) * f64::from(pa));
+    // Fora disso é informação errada da câmera.
+    (0.2..=5.0).contains(&r).then_some(r)
+}
+
 /// Uma conexão, do início à queda. Devolve também se chegou a receber vídeo.
-async fn conectar(cam: &Camera, fluxo: Fluxo, senha: &str, fila: &Fila) -> (bool, Falha) {
+async fn conectar(cam: &Camera, fluxo: Fluxo, senha: &str, fila: &Arc<Fila>) -> (bool, Falha) {
     let mut sessao = match timeout(LIMITE_CONEXAO, abrir(cam, fluxo, senha)).await {
         Ok(Ok(s)) => s,
         Ok(Err(f)) => return (false, f),
@@ -244,6 +288,9 @@ async fn conectar(cam: &Camera, fluxo: Fluxo, senha: &str, fila: &Fila) -> (bool
                 if tem_formato && !recebeu {
                     recebeu = true;
                     fila.estado("ao-vivo", "");
+                    if fluxo == Fluxo::Secundario {
+                        tokio::spawn(consultar_proporcao(cam.clone(), senha.to_string(), fila.clone()));
+                    }
                 }
             }
             Ok(Some(Ok(_))) => {}

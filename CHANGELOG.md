@@ -2,6 +2,10 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.3.1 (2026-12-31)
+
+- Corrigido: imagem deformada no mosaico quando a câmera envia o vídeo secundário espremido (por exemplo, 704×576 de uma imagem 16:9). O programa consulta o vídeo principal e usa a proporção dele. A imagem aparece inteira, sem cortes, com faixas nas sobras.
+
 ## 0.3.0 (2026-12-31)
 
 - Novo: **Medir atraso** (ou tecla M) mostra sobre cada câmera quanto tempo o programa leva entre receber e exibir a imagem, e quantos quadros o decodificador está segurando.

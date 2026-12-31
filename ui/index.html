@@ -16,7 +16,8 @@
   :focus-visible { outline:2px solid var(--destaque); outline-offset:2px }
   main { flex:1; min-height:0; display:grid; gap:6px; padding:0 6px 6px; grid-auto-rows:minmax(0,1fr) }
   .cam { position:relative; min-width:0; min-height:0; padding:0; border-radius:6px; overflow:hidden; background:#000; border:1px solid var(--borda) }
-  .cam canvas { width:100%; height:100%; object-fit:contain; display:block }
+  .cam { container-type:size }
+  .cam canvas { position:absolute; inset:0; margin:auto; width:min(100cqw, 100cqh * var(--prop, 1.7778)); aspect-ratio:var(--prop, 1.7778); object-fit:fill }
   .cam .nome { position:absolute; left:8px; bottom:8px; padding:2px 8px; border-radius:4px; background:#000b; font-size:13px }
   .cam .medidor { display:none; position:absolute; left:8px; top:8px; padding:6px 10px; border-radius:4px; background:#000c; font-size:13px; text-align:left; white-space:pre-line } body.medindo .medidor { display:block }
   .cam .aviso { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; background:#000a; color:var(--fraco); white-space:pre-line }
@@ -87,7 +88,9 @@ class Tela {
   }
   async tratar(tipo, d) {
     const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
-    if (tipo === 2) {
+    if (tipo === 3) {
+      this.proporcao = v.getFloat64(0); this.ajustar();
+    } else if (tipo === 2) {
       this.estado = JSON.parse(new TextDecoder().decode(d));
       this.mostrarEstado();
     } else if (tipo === 0) {
@@ -119,7 +122,12 @@ class Tela {
     if (!a.length) { this.medidor.textContent = 'sem imagem'; return; }
     const media = (k) => Math.round(a.reduce((s, x) => s + x[k], 0) / a.length);
     this.medidor.textContent = `atraso no programa: ${media('entrega') + media('dec')} ms (entrega ${media('entrega')}, decodificador ${media('dec')}, ${media('retidos')} quadros retidos)\n`
-      + `variação da rede: ${media('rede')} ms\n${this.canvas.width}×${this.canvas.height}, ${Math.round(a.length / 3)} quadros/s, reordenação ${this.reordenacao === 255 ? 'não lida' : this.reordenacao}`;
+      + `variação da rede: ${media('rede')} ms\n${this.canvas.width}×${this.canvas.height} exibido em ${(this.razao || 0).toFixed(2).replace('.', ',')}:1, ${Math.round(a.length / 3)} quadros/s, reordenação ${this.reordenacao === 255 ? 'não lida' : this.reordenacao}`;
+  }
+  // O vídeo do mosaico pode vir espremido: vale a proporção do vídeo principal, quando a câmera a informou.
+  ajustar() {
+    this.razao = this.proporcao || this.canvas.width / this.canvas.height;
+    this.canvas.style.setProperty('--prop', this.razao);
   }
   mostrarEstado() {
     const e = this.estado;
@@ -135,7 +143,7 @@ class Tela {
     }
     const dec = new VideoDecoder({
       output: (q) => {
-        if (this.canvas.width !== q.displayWidth || this.canvas.height !== q.displayHeight) { this.canvas.width = q.displayWidth; this.canvas.height = q.displayHeight; }
+        if (this.canvas.width !== q.displayWidth || this.canvas.height !== q.displayHeight) { this.canvas.width = q.displayWidth; this.canvas.height = q.displayHeight; this.ajustar(); }
         this.ctx.drawImage(q, 0, 0); this.anotar(q.timestamp); q.close(); this.quadros++;
       },
       error: () => { if (this.dec === dec) { this.dec = null; this.reiniciar = true; } },
