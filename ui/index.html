@@ -10,7 +10,7 @@
   * { box-sizing: border-box }
   body { margin:0; height:100vh; display:flex; flex-direction:column; background:var(--fundo); color:var(--texto); font:15px/1.45 "Segoe UI",system-ui,sans-serif }
   header { display:flex; align-items:center; justify-content:space-between; padding:8px 14px }
-  h1 { font-size:16px; margin:0 } h2 { font-size:18px; margin:0 0 12px }
+  h1 { font-size:16px; margin:0 } h2 { font-size:18px; margin:0 0 12px; display:flex; justify-content:space-between; align-items:baseline } small { font-size:13px; font-weight:400; color:var(--fraco) }
   button { font:inherit; color:var(--texto); background:var(--peca); border:1px solid var(--borda); border-radius:6px; padding:6px 14px; cursor:pointer }
   button:hover { border-color:var(--destaque) } button.principal { background:var(--destaque); color:#08211c; border-color:var(--destaque) }
   :focus-visible { outline:2px solid var(--destaque); outline-offset:2px }
@@ -33,7 +33,7 @@
 <header><h1>DigiVigCam</h1><button id="abrir">Câmeras</button></header>
 <main id="mosaico"></main>
 <dialog id="cadastro" aria-labelledby="titulo">
-  <h2 id="titulo">Câmeras</h2>
+  <h2 id="titulo">Câmeras <small>DigiVigCam {{VERSAO}}</small></h2>
   <form id="form"><div id="lista"></div><p id="erro" role="alert"></p>
     <div class="acoes"><button type="button" id="nova">Adicionar câmera</button><button type="button" id="cancelar">Cancelar</button><button class="principal">Salvar</button></div>
   </form>

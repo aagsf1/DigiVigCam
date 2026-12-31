@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
-pub const TELA: &str = include_str!("../ui/index.html");
+const TELA: &str = include_str!("../ui/index.html");
 
 /// Onde as senhas ficam: no Windows, o Gerenciador de Credenciais do usuário.
 pub trait Cofre: Send + Sync {
@@ -37,6 +37,8 @@ impl Drop for Canal {
 
 struct Interno {
     cfg: Config,
+    /// Lidas do cofre uma única vez, ao abrir; depois disso ele só é usado para gravar e apagar.
+    senhas: HashMap<u32, String>,
     canais: HashMap<u32, Canal>,
 }
 
@@ -73,7 +75,8 @@ struct Salvar {
 
 impl Central {
     pub fn nova(cfg: Config, cofre: Box<dyn Cofre>, gravar: Gravar, rt: Handle) -> Arc<Self> {
-        let c = Arc::new(Self { interno: Mutex::new(Interno { cfg, canais: HashMap::new() }), cofre, gravar, rt });
+        let senhas = cfg.cameras.iter().filter_map(|c| Some((c.id, cofre.ler(c.id)?))).collect();
+        let c = Arc::new(Self { interno: Mutex::new(Interno { cfg, senhas, canais: HashMap::new() }), cofre, gravar, rt });
         let cams = c.trava().cfg.cameras.clone();
         for cam in cams {
             c.ligar(&mut c.trava(), &cam, Fluxo::Secundario);
@@ -88,7 +91,7 @@ impl Central {
     /// (Re)inicia a câmera, aproveitando a fila que a tela já lê.
     fn ligar(&self, i: &mut Interno, cam: &Camera, fluxo: Fluxo) {
         let fila = i.canais.remove(&cam.id).map(|c| c.fila.clone()).unwrap_or_default();
-        let tarefa = match self.cofre.ler(cam.id) {
+        let tarefa = match i.senhas.get(&cam.id).cloned() {
             Some(senha) => Some(self.rt.spawn(manter(cam.clone(), fluxo, senha, fila.clone()))),
             None => {
                 fila.estado("senha", "Falta a senha. Informe em Câmeras.");
@@ -99,12 +102,14 @@ impl Central {
     }
 
     fn listar(&self) -> Resposta {
-        let cams = self.trava().cfg.cameras.clone();
-        let lista: Vec<_> = cams
+        let i = self.trava();
+        let lista: Vec<_> = i
+            .cfg
+            .cameras
             .iter()
             .map(|c| {
                 let mut v = json!(c);
-                v["temSenha"] = json!(self.cofre.ler(c.id).is_some());
+                v["temSenha"] = json!(i.senhas.contains_key(&c.id));
                 v
             })
             .collect();
@@ -122,12 +127,14 @@ impl Central {
         for a in &antigas {
             if !novas.iter().any(|n| n.camera.id == a.id) {
                 i.canais.remove(&a.id);
+                i.senhas.remove(&a.id);
                 self.cofre.apagar(a.id);
             }
         }
         for n in &novas {
             if !n.senha.is_empty() {
                 self.cofre.gravar(n.camera.id, &n.senha)?;
+                i.senhas.insert(n.camera.id, n.senha.clone());
             }
             if !n.senha.is_empty() || !antigas.contains(&n.camera) {
                 let fluxo = i.canais.get(&n.camera.id).map_or(Fluxo::Secundario, |c| c.fluxo);
@@ -150,7 +157,7 @@ impl Central {
         let partes: Vec<&str> = caminho.trim_matches('/').split('/').collect();
         let ok = || Resposta::json(json!({ "ok": true }));
         match (metodo, partes.as_slice()) {
-            ("GET", [""]) => Resposta { codigo: 200, tipo: "text/html; charset=utf-8", corpo: TELA.into() },
+            ("GET", [""]) => Resposta { codigo: 200, tipo: "text/html; charset=utf-8", corpo: TELA.replace("{{VERSAO}}", env!("CARGO_PKG_VERSION")).into() },
             ("GET", ["api", "cameras"]) => self.listar(),
             ("POST", ["api", "cameras"]) => match self.salvar(corpo) {
                 Ok(()) => ok(),

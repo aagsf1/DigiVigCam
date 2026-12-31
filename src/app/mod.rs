@@ -2,13 +2,14 @@
 mod cofre;
 
 use digivigcam::config::Config;
-use digivigcam::ponte::Central;
+use digivigcam::ponte::{Central, Cofre};
 use std::borrow::Cow;
 use std::path::PathBuf;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tao::window::{Fullscreen, WindowBuilder};
+use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+use tao::window::{Fullscreen, Icon, WindowBuilder};
 use windows::core::{w, HSTRING};
 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
 use wry::{http, WebContext, WebViewBuilder};
@@ -59,6 +60,9 @@ fn iniciar() -> Result<(), String> {
     let proxy = eventos.create_proxy();
     let janela = WindowBuilder::new()
         .with_title("DigiVigCam")
+        // O instalador encontra a janela por esta classe, para pedir que ela feche.
+        .with_window_classname("DigiVigCamJanela")
+        .with_window_icon(Icon::from_resource(1, None).ok())
         .with_inner_size(LogicalSize::new(1280.0, 760.0))
         .with_min_inner_size(LogicalSize::new(640.0, 420.0))
         .build(&eventos)
@@ -110,7 +114,19 @@ fn iniciar() -> Result<(), String> {
     })
 }
 
+/// Usado pelo desinstalador quando a pessoa pede para apagar tudo: senhas, cadastro e dados da tela.
+fn apagar_dados() {
+    for c in ler_config().cameras {
+        cofre::CofreWindows.apagar(c.id);
+    }
+    let _ = std::fs::remove_dir_all(pasta(dirs::config_dir()));
+    let _ = std::fs::remove_dir_all(pasta(dirs::data_local_dir()));
+}
+
 pub fn executar() {
+    if std::env::args().nth(1).as_deref() == Some("--apagar-dados") {
+        return apagar_dados();
+    }
     if let Err(e) = iniciar() {
         // SAFETY: textos válidos durante a chamada.
         unsafe { MessageBoxW(None, &HSTRING::from(e), w!("DigiVigCam"), MB_OK | MB_ICONERROR) };

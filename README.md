@@ -10,4 +10,8 @@ Reúne em um só programa para Windows câmeras de fabricantes diferentes, pela 
 
 O vídeo chega por RTSP, que não é criptografado: use só na rede de casa. A gravação ainda não existe.
 
+## Instalação
+
+Baixe `DigiVigCam-Setup-X.Y.Z.exe` em [Releases](https://github.com/aagsf1/DigiVigCam/releases). O programa ainda está em teste e não tem assinatura digital, por isso o Windows pode avisar que o editor é desconhecido. As mudanças de cada versão estão no [CHANGELOG](CHANGELOG.md).
+
 Desenvolvimento: `cargo test` e `cargo run --example servir` (abre a tela em 127.0.0.1). Licença MIT.

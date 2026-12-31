@@ -1,9 +1,10 @@
 name: Compilar e testar
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   windows:
     runs-on: windows-latest
@@ -22,16 +23,39 @@ jobs:
         run: node tests/janela.mjs target/debug/digivigcam.exe
         timeout-minutes: 3
       - run: cargo build --release --locked
-      - name: Conferir que o programa final abre
+      - name: Instalar NSIS
+        run: choco install nsis -y --no-progress
+      - name: Gerar instalador
         shell: pwsh
         run: |
-          $p = Start-Process target/release/digivigcam.exe -PassThru
-          Start-Sleep 8
-          $p.Refresh()
-          if ($p.HasExited -or $p.MainWindowTitle -ne 'DigiVigCam') { throw "Não abriu: $($p.MainWindowTitle)" }
-          Stop-Process $p
+          $versao = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          if (-not (Select-String -Path CHANGELOG.md -Pattern ("^## " + [regex]::Escape($versao) + " \(\d{4}-\d{2}-\d{2}\)"))) { throw "CHANGELOG.md precisa ter a entrada '## $versao (AAAA-MM-DD)'" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 `
+            "/DEXE=$PWD\target\release\digivigcam.exe" "/DICONE=$PWD\assets\icon.ico" `
+            "/DVERSAO=$versao" "/DSAIDA=$PWD\dist\DigiVigCam-Setup-$versao.exe" installer\digivigcam.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis falhou" }
+          "VERSAO=$versao" | Out-File $env:GITHUB_ENV -Append
+          "SHA256=$((Get-FileHash dist\DigiVigCam-Setup-$versao.exe).Hash.ToLower())" | Out-File $env:GITHUB_ENV -Append
+      - name: Testar instalação e desinstalação
+        shell: pwsh
+        run: ./tests/instalador.ps1 "dist\DigiVigCam-Setup-$env:VERSAO.exe" $env:VERSAO
+        timeout-minutes: 4
       - uses: actions/upload-artifact@v4
         with:
-          name: DigiVigCam
-          path: target/release/digivigcam.exe
+          name: DigiVigCam-instalador
+          path: dist/*.exe
           if-no-files-found: error
+      - name: Publicar a versão
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Versão já publicada não muda: suba o número no Cargo.toml para lançar outra.
+          if gh release view "v${VERSAO}" >/dev/null 2>&1; then
+            echo "::warning::A versão ${VERSAO} já foi publicada."
+            exit 0
+          fi
+          gh release create "v${VERSAO}" dist/*.exe --prerelease --target "${{ github.sha }}" \
+            --title "DigiVigCam ${VERSAO}" \
+            --notes "Versão de teste. Instalador para Windows 11 (x64), sem assinatura digital. SHA-256: ${SHA256}. Mudanças: CHANGELOG.md"
