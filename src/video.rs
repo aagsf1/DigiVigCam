@@ -2,7 +2,7 @@
 use crate::config::{Camera, Fluxo};
 use bytes::{BufMut, Bytes, BytesMut};
 use futures_util::StreamExt;
-use retina::client::{Credentials, Demuxed, InitialTimestampPolicy, PlayOptions, Session, SessionOptions, SetupOptions};
+use retina::client::{Credentials, Demuxed, InitialTimestampPolicy, PlayOptions, Session, SessionOptions, SetupOptions, Transport};
 use retina::codec::{CodecItem, FrameFormat, ParametersRef, VideoFrame, VideoParameters};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -185,7 +185,7 @@ fn corpo_formato(p: &VideoParameters) -> Vec<u8> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum Falha {
+pub(crate) enum Falha {
     /// Não insiste: repetir um login recusado pode bloquear a conta na câmera.
     Parar(String),
     Outra(&'static str),
@@ -208,12 +208,14 @@ fn traduzir(e: &retina::Error, login: bool, usuario: &str) -> Falha {
         Some(401) => Falha::Outra("A câmera aceitou a senha, mas encerrou o acesso."),
         Some(403) => Falha::Parar("A câmera negou o acesso. Pode ser falta de permissão do usuário ou bloqueio temporário.".into()),
         Some(404 | 454) => Falha::Outra("A câmera não reconhece este endereço de vídeo. Confira o tipo."),
+        Some(461) => Falha::Outra("A câmera não aceita este modo de transmissão."),
         Some(453 | 503) => Falha::Outra("A câmera recusou mais uma conexão. Feche outros programas que a usam."),
-        _ => Falha::Outra("Sem resposta da câmera. Confira se ela está ligada e na rede."),
+        Some(_) => Falha::Outra("A câmera respondeu com um erro."),
+        None => Falha::Outra("Sem resposta da câmera. Confira se ela está ligada e na rede."),
     }
 }
 
-async fn abrir(cam: &Camera, fluxo: Fluxo, senha: &str) -> Result<Demuxed, Falha> {
+pub(crate) async fn abrir(cam: &Camera, fluxo: Fluxo, senha: &str, transporte: Transport) -> Result<Demuxed, Falha> {
     let url = cam.endereco(fluxo, senha).map_err(|_| Falha::Outra("Endereço inválido."))?;
     let opcoes = SessionOptions::default()
         .creds(Some(Credentials { username: cam.usuario.clone(), password: senha.to_string() }))
@@ -224,7 +226,7 @@ async fn abrir(cam: &Camera, fluxo: Fluxo, senha: &str) -> Result<Demuxed, Falha
         .iter()
         .position(|s| s.media() == "video" && matches!(s.encoding_name(), "h264" | "h265"))
         .ok_or(Falha::Outra("A câmera não oferece vídeo H.264 nem H.265."))?;
-    s.setup(i, SetupOptions::default().frame_format(FrameFormat::MP4)).await.map_err(|e| traduzir(&e, false, &cam.usuario))?;
+    s.setup(i, SetupOptions::default().transport(transporte).frame_format(FrameFormat::MP4)).await.map_err(|e| traduzir(&e, false, &cam.usuario))?;
     s.play(PlayOptions::default().initial_timestamp(InitialTimestampPolicy::Permissive))
         .await
         .and_then(|s| s.demuxed())
@@ -245,7 +247,7 @@ fn enviar(sessao: &Demuxed, q: &VideoFrame, fila: &Fila, tem_formato: &mut bool)
 /// proporção certa. Só é chamada depois que a câmera aceitou o login, para não repetir uma senha recusada.
 async fn consultar_proporcao(cam: Camera, senha: String, fila: Arc<Fila>) {
     let consulta = async {
-        let mut sessao = abrir(&cam, Fluxo::Principal, &senha).await.ok()?;
+        let mut sessao = abrir(&cam, Fluxo::Principal, &senha, Transport::default()).await.ok()?;
         loop {
             // Alguns modelos só informam as dimensões junto com o vídeo.
             if let Some(v) = sessao.streams().iter().find_map(|s| match s.parameters() {
@@ -272,7 +274,7 @@ fn razao(p: &VideoParameters) -> Option<f64> {
 
 /// Uma conexão, do início à queda. Devolve também se chegou a receber vídeo.
 async fn conectar(cam: &Camera, fluxo: Fluxo, senha: &str, fila: &Arc<Fila>) -> (bool, Falha) {
-    let mut sessao = match timeout(LIMITE_CONEXAO, abrir(cam, fluxo, senha)).await {
+    let mut sessao = match timeout(LIMITE_CONEXAO, abrir(cam, fluxo, senha, Transport::default())).await {
         Ok(Ok(s)) => s,
         Ok(Err(f)) => return (false, f),
         Err(_) => return (false, Falha::Outra("Sem resposta da câmera. Confira se ela está ligada e na rede.")),

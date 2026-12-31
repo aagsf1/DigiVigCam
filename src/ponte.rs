@@ -163,6 +163,13 @@ impl Central {
                 Ok(()) => ok(),
                 Err(e) => Resposta::erro(400, &e),
             },
+            ("POST", ["api", "teste"]) => {
+                let cams = {
+                    let i = self.trava();
+                    i.cfg.cameras.iter().filter_map(|c| Some((c.clone(), i.senhas.get(&c.id)?.clone()))).collect()
+                };
+                Resposta { codigo: 200, tipo: "text/plain; charset=utf-8", corpo: crate::teste::testar(cams).await.into_bytes() }
+            }
             ("POST", ["api", "fluxo", id, qual]) => {
                 let fluxo = if *qual == "principal" { Fluxo::Principal } else { Fluxo::Secundario };
                 match id.parse() {

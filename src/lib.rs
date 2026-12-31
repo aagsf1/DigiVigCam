@@ -2,4 +2,5 @@
 pub mod config;
 pub mod ponte;
 pub mod sem_espera;
+pub mod teste;
 pub mod video;

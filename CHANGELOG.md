@@ -2,6 +2,11 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.4.0 (2026-12-31)
+
+- Novo: **Testar transmissão** mede as câmeras por cerca de um minuto e gera um texto para copiar, sem imagens, endereços nem senhas. Compara TCP e UDP e mostra, quando a câmera informa o relógio dela, quanto o vídeo já sai atrasado.
+- O medidor de atraso foi para o canto inferior direito, para não cobrir o relógio da imagem, e separa a oscilação do momento da diferença acumulada desde a conexão.
+
 ## 0.3.1 (2026-12-31)
 
 - Corrigido: imagem deformada no mosaico quando a câmera envia o vídeo secundário espremido (por exemplo, 704×576 de uma imagem 16:9). O programa consulta o vídeo principal e usa a proporção dele. A imagem aparece inteira, sem cortes, com faixas nas sobras.

@@ -12,14 +12,14 @@
   header { display:flex; align-items:center; justify-content:space-between; padding:8px 14px }
   h1 { font-size:16px; margin:0 } h2 { font-size:18px; margin:0 0 12px; display:flex; justify-content:space-between; align-items:baseline } small { font-size:13px; font-weight:400; color:var(--fraco) }
   button { font:inherit; color:var(--texto); background:var(--peca); border:1px solid var(--borda); border-radius:6px; padding:6px 14px; cursor:pointer }
-  button:hover { border-color:var(--destaque) } button[aria-pressed=true] { border-color:var(--destaque); color:var(--destaque) } button.principal { background:var(--destaque); color:#08211c; border-color:var(--destaque) }
+  button:hover { border-color:var(--destaque) } button[aria-pressed=true] { border-color:var(--destaque); color:var(--destaque) } button:disabled { opacity:.5 } button.principal { background:var(--destaque); color:#08211c; border-color:var(--destaque) }
   :focus-visible { outline:2px solid var(--destaque); outline-offset:2px }
   main { flex:1; min-height:0; display:grid; gap:6px; padding:0 6px 6px; grid-auto-rows:minmax(0,1fr) }
   .cam { position:relative; min-width:0; min-height:0; padding:0; border-radius:6px; overflow:hidden; background:#000; border:1px solid var(--borda) }
   .cam { container-type:size }
   .cam canvas { position:absolute; inset:0; margin:auto; width:min(100cqw, 100cqh * var(--prop, 1.7778)); aspect-ratio:var(--prop, 1.7778); object-fit:fill }
   .cam .nome { position:absolute; left:8px; bottom:8px; padding:2px 8px; border-radius:4px; background:#000b; font-size:13px }
-  .cam .medidor { display:none; position:absolute; left:8px; top:8px; padding:6px 10px; border-radius:4px; background:#000c; font-size:13px; text-align:left; white-space:pre-line } body.medindo .medidor { display:block }
+  .cam .medidor { display:none; position:absolute; right:8px; bottom:8px; padding:6px 10px; border-radius:4px; background:#000c; font-size:13px; text-align:left; white-space:pre-line } body.medindo .medidor { display:block }
   .cam .aviso { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; background:#000a; color:var(--fraco); white-space:pre-line }
   .cam .aviso.problema { color:var(--alerta) } .cam .aviso:empty { display:none }
   body.foco header { display:none } body.foco main { padding:0; grid-template-columns:1fr !important } body.foco .cam { border:0; border-radius:0 } body.foco .cam:not(.ampliada) { display:none }
@@ -28,13 +28,19 @@
   fieldset { border:1px solid var(--borda); border-radius:8px; margin:0 0 12px; padding:12px; display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:10px; align-items:end }
   label { display:grid; gap:4px; font-size:13px; color:var(--fraco) }
   input,select { font:inherit; color:var(--texto); background:var(--peca); border:1px solid var(--borda); border-radius:6px; padding:6px 8px; width:100% }
+  textarea { width:100%; font:13px/1.5 Consolas,monospace; color:var(--texto); background:var(--peca); border:1px solid var(--borda); border-radius:6px; padding:10px; margin-bottom:12px; resize:vertical }
   .ver { display:flex; align-items:center; gap:8px; padding-bottom:8px } .ver input { width:auto }
   .acoes { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap } #erro { color:var(--alerta); min-height:1.5em; margin:4px 0 8px }
 </style>
 </head>
 <body>
-<header><h1>DigiVigCam</h1><div class="acoes"><button id="medir" aria-pressed="false" title="Tecla M">Medir atraso</button><button id="abrir">Câmeras</button></div></header>
+<header><h1>DigiVigCam</h1><div class="acoes"><button id="medir" aria-pressed="false" title="Tecla M">Medir atraso</button><button id="testar">Testar transmissão</button><button id="abrir">Câmeras</button></div></header>
 <main id="mosaico"></main>
+<dialog id="teste" aria-labelledby="titulo-teste">
+  <h2 id="titulo-teste">Teste de transmissão</h2>
+  <p id="andamento" role="status"></p><textarea id="resultado" readonly rows="16" aria-label="Resultado"></textarea>
+  <div class="acoes"><button id="copiar" class="principal">Copiar resultado</button><button id="fechar-teste">Fechar</button></div>
+</dialog>
 <dialog id="cadastro" aria-labelledby="titulo">
   <h2 id="titulo">Câmeras <small>DigiVigCam {{VERSAO}}</small></h2>
   <form id="form"><div id="lista"></div><p id="erro" role="alert"></p>
@@ -108,21 +114,22 @@ class Tela {
     }
   }
   // Atraso de cada quadro, em ms. A câmera não informa quando filmou, então só dá para medir da rede em diante:
-  // `rede` é quanto o quadro chegou depois do mais rápido desta conexão.
+  // `rede` compara a hora de chegada com a marca de tempo da câmera. A oscilação olha só os últimos 3 s; a diferença
+  // acumulada vem desde a conexão e cresce tanto com vídeo represado quanto com um relógio de câmera impreciso.
   anotar(rtp) {
     const m = this.naFila.get(rtp), t = agora();
     for (const k of this.naFila.keys()) if (k <= rtp) this.naFila.delete(k);
     if (!m) return;
     const rede = m[0] - rtp / 1000;
     this.menorRede = Math.min(this.menorRede, rede);
-    this.amostras.push({ t, rede: rede - this.menorRede, entrega: m[1] - m[0], dec: t - m[1], retidos: this.naFila.size });
+    this.amostras.push({ t, rede, entrega: m[1] - m[0], dec: t - m[1], retidos: this.naFila.size });
   }
   medir() {
     const t = agora(), a = this.amostras = (this.amostras || []).filter((x) => t - x.t < 3000);
     if (!a.length) { this.medidor.textContent = 'sem imagem'; return; }
-    const media = (k) => Math.round(a.reduce((s, x) => s + x[k], 0) / a.length);
+    const media = (k) => Math.round(a.reduce((s, x) => s + x[k] - a[0][k], 0) / a.length + a[0][k]);
     this.medidor.textContent = `atraso no programa: ${media('entrega') + media('dec')} ms (entrega ${media('entrega')}, decodificador ${media('dec')}, ${media('retidos')} quadros retidos)\n`
-      + `variação da rede: ${media('rede')} ms\n${this.canvas.width}×${this.canvas.height} exibido em ${(this.razao || 0).toFixed(2).replace('.', ',')}:1, ${Math.round(a.length / 3)} quadros/s, reordenação ${this.reordenacao === 255 ? 'não lida' : this.reordenacao}`;
+      + `oscilação da entrega: ${Math.round(media('rede') - Math.min(...a.map((x) => x.rede)))} ms; acumulado desde a conexão: ${Math.round(media('rede') - this.menorRede)} ms\n${this.canvas.width}×${this.canvas.height} exibido em ${(this.razao || 0).toFixed(2).replace('.', ',')}:1, ${Math.round(a.length / 3)} quadros/s, reordenação ${this.reordenacao === 255 ? 'não lida' : this.reordenacao}`;
   }
   // O vídeo do mosaico pode vir espremido: vale a proporção do vídeo principal, quando a câmera a informou.
   ajustar() {
@@ -167,8 +174,24 @@ function alternarMedidor() {
 }
 $('#medir').onclick = alternarMedidor;
 setInterval(() => { if (document.body.classList.contains('medindo')) telas.forEach((t) => t.medir()); }, 1000);
+let testando = false;
+$('#testar').onclick = async () => {
+  $('#teste').showModal();
+  if (testando) return;
+  testando = true;
+  $('#resultado').value = ''; $('#copiar').disabled = true;
+  $('#andamento').textContent = 'Medindo as câmeras. Leva cerca de um minuto.';
+  try {
+    $('#resultado').value = await (await post('/api/teste')).text();
+    $('#andamento').textContent = 'Pronto. O resultado não contém imagens, endereços nem senhas.';
+    $('#copiar').disabled = false;
+  } catch { $('#andamento').textContent = 'O teste não terminou. Tente de novo.'; }
+  testando = false;
+};
+$('#copiar').onclick = () => { $('#resultado').select(); document.execCommand('copy'); $('#andamento').textContent = 'Copiado.'; };
+$('#fechar-teste').onclick = () => $('#teste').close();
 addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() === 'm' && !$('#cadastro').open) alternarMedidor();
+  if (e.key.toLowerCase() === 'm' && !document.querySelector('dialog[open]')) alternarMedidor();
  if (e.key === 'Escape' && ampliada() && !$('#cadastro').open) ampliar(null); });
 
 async function carregar() {
