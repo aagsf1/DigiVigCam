@@ -1,0 +1,178 @@
+//! Ponte entre a tela (HTML) e o programa. A tela faz pedidos no formato HTTP, mas nada passa pela
+//! rede: no Windows, o WebView2 os entrega direto ao programa por um protocolo próprio.
+use crate::config::{Camera, Config, Fluxo};
+use crate::video::{manter, Fila};
+use serde::Deserialize;
+use serde_json::json;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+use tokio::runtime::Handle;
+use tokio::task::JoinHandle;
+
+pub const TELA: &str = include_str!("../ui/index.html");
+
+/// Onde as senhas ficam: no Windows, o Gerenciador de Credenciais do usuário.
+pub trait Cofre: Send + Sync {
+    fn ler(&self, id: u32) -> Option<String>;
+    fn gravar(&self, id: u32, senha: &str) -> Result<(), String>;
+    fn apagar(&self, id: u32);
+}
+
+type Gravar = Box<dyn Fn(&Config) -> Result<(), String> + Send + Sync>;
+
+struct Canal {
+    fila: Arc<Fila>,
+    fluxo: Fluxo,
+    tarefa: Option<JoinHandle<()>>,
+}
+
+impl Drop for Canal {
+    fn drop(&mut self) {
+        if let Some(t) = &self.tarefa {
+            t.abort();
+        }
+    }
+}
+
+struct Interno {
+    cfg: Config,
+    canais: HashMap<u32, Canal>,
+}
+
+pub struct Central {
+    interno: Mutex<Interno>,
+    cofre: Box<dyn Cofre>,
+    gravar: Gravar,
+    rt: Handle,
+}
+
+pub struct Resposta {
+    pub codigo: u16,
+    pub tipo: &'static str,
+    pub corpo: Vec<u8>,
+}
+
+impl Resposta {
+    fn json(v: serde_json::Value) -> Self {
+        Self { codigo: 200, tipo: "application/json", corpo: v.to_string().into_bytes() }
+    }
+    fn erro(codigo: u16, texto: &str) -> Self {
+        Self { codigo, tipo: "application/json", corpo: json!({ "erro": texto }).to_string().into_bytes() }
+    }
+}
+
+#[derive(Deserialize)]
+struct Salvar {
+    #[serde(flatten)]
+    camera: Camera,
+    /// Ausente ou vazia: mantém a senha já guardada.
+    #[serde(default)]
+    senha: String,
+}
+
+impl Central {
+    pub fn nova(cfg: Config, cofre: Box<dyn Cofre>, gravar: Gravar, rt: Handle) -> Arc<Self> {
+        let c = Arc::new(Self { interno: Mutex::new(Interno { cfg, canais: HashMap::new() }), cofre, gravar, rt });
+        let cams = c.trava().cfg.cameras.clone();
+        for cam in cams {
+            c.ligar(&mut c.trava(), &cam, Fluxo::Secundario);
+        }
+        c
+    }
+
+    fn trava(&self) -> MutexGuard<'_, Interno> {
+        self.interno.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// (Re)inicia a câmera, aproveitando a fila que a tela já lê.
+    fn ligar(&self, i: &mut Interno, cam: &Camera, fluxo: Fluxo) {
+        let fila = i.canais.remove(&cam.id).map(|c| c.fila.clone()).unwrap_or_default();
+        let tarefa = match self.cofre.ler(cam.id) {
+            Some(senha) => Some(self.rt.spawn(manter(cam.clone(), fluxo, senha, fila.clone()))),
+            None => {
+                fila.estado("senha", "Falta a senha. Informe em Câmeras.");
+                None
+            }
+        };
+        i.canais.insert(cam.id, Canal { fila, fluxo, tarefa });
+    }
+
+    fn listar(&self) -> Resposta {
+        let cams = self.trava().cfg.cameras.clone();
+        let lista: Vec<_> = cams
+            .iter()
+            .map(|c| {
+                let mut v = json!(c);
+                v["temSenha"] = json!(self.cofre.ler(c.id).is_some());
+                v
+            })
+            .collect();
+        Resposta::json(json!(lista))
+    }
+
+    fn salvar(&self, corpo: &[u8]) -> Result<(), String> {
+        // O texto do erro do serde poderia repetir o que foi digitado; por isso não é repassado.
+        let novas: Vec<Salvar> = serde_json::from_slice(corpo).map_err(|_| "Confira os campos, principalmente o IP.")?;
+        let cfg = Config { cameras: novas.iter().map(|n| n.camera.clone()).collect() };
+        cfg.validar()?;
+        let mut i = self.trava();
+        (self.gravar)(&cfg)?;
+        let antigas = std::mem::replace(&mut i.cfg, cfg).cameras;
+        for a in &antigas {
+            if !novas.iter().any(|n| n.camera.id == a.id) {
+                i.canais.remove(&a.id);
+                self.cofre.apagar(a.id);
+            }
+        }
+        for n in &novas {
+            if !n.senha.is_empty() {
+                self.cofre.gravar(n.camera.id, &n.senha)?;
+            }
+            if !n.senha.is_empty() || !antigas.contains(&n.camera) {
+                let fluxo = i.canais.get(&n.camera.id).map_or(Fluxo::Secundario, |c| c.fluxo);
+                self.ligar(&mut i, &n.camera, fluxo);
+            }
+        }
+        Ok(())
+    }
+
+    fn trocar_fluxo(&self, id: u32, fluxo: Fluxo) -> bool {
+        let mut i = self.trava();
+        let Some(cam) = i.cfg.cameras.iter().find(|c| c.id == id).cloned() else { return false };
+        if i.canais.get(&id).is_none_or(|c| c.fluxo != fluxo) {
+            self.ligar(&mut i, &cam, fluxo);
+        }
+        true
+    }
+
+    pub async fn atender(&self, metodo: &str, caminho: &str, corpo: &[u8]) -> Resposta {
+        let partes: Vec<&str> = caminho.trim_matches('/').split('/').collect();
+        let ok = || Resposta::json(json!({ "ok": true }));
+        match (metodo, partes.as_slice()) {
+            ("GET", [""]) => Resposta { codigo: 200, tipo: "text/html; charset=utf-8", corpo: TELA.into() },
+            ("GET", ["api", "cameras"]) => self.listar(),
+            ("POST", ["api", "cameras"]) => match self.salvar(corpo) {
+                Ok(()) => ok(),
+                Err(e) => Resposta::erro(400, &e),
+            },
+            ("POST", ["api", "fluxo", id, qual]) => {
+                let fluxo = if *qual == "principal" { Fluxo::Principal } else { Fluxo::Secundario };
+                match id.parse() {
+                    Ok(id) if self.trocar_fluxo(id, fluxo) => ok(),
+                    _ => Resposta::erro(404, "Câmera não encontrada."),
+                }
+            }
+            ("GET", ["video", id, resto @ ..]) => {
+                let fila = id.parse().ok().and_then(|id: u32| self.trava().canais.get(&id).map(|c| c.fila.clone()));
+                let Some(fila) = fila else { return Resposta::erro(404, "Câmera não encontrada.") };
+                if *resto == ["inicio"] {
+                    fila.recomecar();
+                }
+                let corpo = fila.proximas(Duration::from_secs(5)).await;
+                Resposta { codigo: 200, tipo: "application/octet-stream", corpo }
+            }
+            _ => Resposta::erro(404, "Não encontrado."),
+        }
+    }
+}

@@ -1,0 +1,292 @@
+//! Recebe o vídeo por RTSP, sem recodificar, e o entrega à tela com o menor atraso possível.
+use crate::config::{Camera, Fluxo};
+use bytes::{BufMut, Bytes, BytesMut};
+use futures_util::StreamExt;
+use retina::client::{Credentials, Demuxed, InitialTimestampPolicy, PlayOptions, Session, SessionOptions, SetupOptions};
+use retina::codec::{CodecItem, FrameFormat, ParametersRef, VideoFrame, VideoParameters};
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::Notify;
+use tokio::time::timeout;
+
+/// Quadros que esperam pela tela. Passou disso, ela está atrasada: descarta e recomeça no próximo quadro-chave.
+const MAX_NA_FILA: usize = 60;
+const LIMITE_CONEXAO: Duration = Duration::from_secs(10);
+const LIMITE_SEM_VIDEO: Duration = Duration::from_secs(10);
+
+const TIPO_FORMATO: u8 = 0;
+const TIPO_QUADRO: u8 = 1;
+const TIPO_ESTADO: u8 = 2;
+
+#[derive(Default)]
+struct Interno {
+    /// Último estado e último formato: repetidos quando a tela pede para recomeçar.
+    estado: Option<Bytes>,
+    formato: Option<Bytes>,
+    estado_novo: bool,
+    formato_novo: bool,
+    quadros: VecDeque<Bytes>,
+    esperar_chave: bool,
+}
+
+/// Fila de uma câmera, com a tela como único leitor.
+#[derive(Default)]
+pub struct Fila {
+    interno: Mutex<Interno>,
+    aviso: Notify,
+}
+
+impl Fila {
+    fn com<R>(&self, f: impl FnOnce(&mut Interno) -> R) -> R {
+        let r = f(&mut self.interno.lock().unwrap_or_else(|e| e.into_inner()));
+        self.aviso.notify_one();
+        r
+    }
+
+    pub fn estado(&self, nome: &str, texto: &str) {
+        let corpo = serde_json::json!({ "estado": nome, "texto": texto }).to_string();
+        self.com(|i| {
+            i.estado = Some(mensagem(TIPO_ESTADO, corpo.as_bytes()));
+            i.estado_novo = true;
+        });
+    }
+
+    /// Formato novo invalida os quadros antigos.
+    pub fn formato(&self, corpo: &[u8]) {
+        self.com(|i| {
+            i.formato = Some(mensagem(TIPO_FORMATO, corpo));
+            i.formato_novo = true;
+            i.quadros.clear();
+            i.esperar_chave = true;
+        });
+    }
+
+    pub fn quadro(&self, chave: bool, micros: i64, dados: &[u8]) {
+        self.com(|i| {
+            if i.quadros.len() >= MAX_NA_FILA {
+                i.quadros.clear();
+                i.esperar_chave = true;
+            }
+            if i.esperar_chave && !chave {
+                return;
+            }
+            i.esperar_chave = false;
+            let mut b = BytesMut::with_capacity(9 + dados.len());
+            b.put_i64(micros);
+            b.put_u8(chave.into());
+            b.put_slice(dados);
+            i.quadros.push_back(mensagem(TIPO_QUADRO, &b));
+        });
+    }
+
+    /// A tela (re)abriu: manda de novo o estado e o formato e espera um quadro-chave.
+    pub fn recomecar(&self) {
+        self.com(|i| {
+            i.estado_novo = i.estado.is_some();
+            i.formato_novo = i.formato.is_some();
+            i.quadros.clear();
+            i.esperar_chave = true;
+        });
+    }
+
+    fn retirar(&self) -> Vec<u8> {
+        let mut i = self.interno.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out = Vec::new();
+        if std::mem::take(&mut i.estado_novo) {
+            out.extend_from_slice(i.estado.as_deref().unwrap_or_default());
+        }
+        if std::mem::take(&mut i.formato_novo) {
+            out.extend_from_slice(i.formato.as_deref().unwrap_or_default());
+        }
+        for q in i.quadros.drain(..) {
+            out.extend_from_slice(&q);
+        }
+        out
+    }
+
+    /// Tudo o que está pronto; se não houver nada, espera até `limite`.
+    pub async fn proximas(&self, limite: Duration) -> Vec<u8> {
+        let fim = tokio::time::Instant::now() + limite;
+        loop {
+            let pronto = self.retirar();
+            if !pronto.is_empty() || tokio::time::timeout_at(fim, self.aviso.notified()).await.is_err() {
+                return pronto;
+            }
+        }
+    }
+}
+
+/// `[tamanho: u32][tipo: u8][corpo]`, em ordem de rede.
+fn mensagem(tipo: u8, corpo: &[u8]) -> Bytes {
+    let mut b = BytesMut::with_capacity(5 + corpo.len());
+    b.put_u32(corpo.len() as u32 + 1);
+    b.put_u8(tipo);
+    b.put_slice(corpo);
+    b.freeze()
+}
+
+fn corpo_formato(p: &VideoParameters) -> Vec<u8> {
+    let (l, a) = p.coded_pixel_dimensions();
+    let mut b = Vec::new();
+    b.put_slice(p.rfc6381_codec().as_bytes());
+    b.put_u8(0);
+    b.put_u16(l.try_into().unwrap_or(u16::MAX));
+    b.put_u16(a.try_into().unwrap_or(u16::MAX));
+    b.put_slice(p.extra_data());
+    b
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Falha {
+    /// Não insiste: repetir senha errada pode bloquear a conta na câmera.
+    Senha,
+    Outra(&'static str),
+}
+
+/// Traduz o erro sem repassar o texto original, que pode conter o endereço com a senha.
+fn traduzir(e: &retina::Error) -> Falha {
+    match e.status_code() {
+        Some(401 | 403) => Falha::Senha,
+        Some(404 | 454) => Falha::Outra("A câmera não reconhece este endereço de vídeo. Confira o tipo."),
+        Some(453 | 503) => Falha::Outra("A câmera recusou mais uma conexão. Feche outros programas que a usam."),
+        _ => Falha::Outra("Sem resposta da câmera. Confira se ela está ligada e na rede."),
+    }
+}
+
+async fn abrir(cam: &Camera, fluxo: Fluxo, senha: &str) -> Result<Demuxed, Falha> {
+    let url = cam.endereco(fluxo, senha).map_err(|_| Falha::Outra("Endereço inválido."))?;
+    let opcoes = SessionOptions::default()
+        .creds(Some(Credentials { username: cam.usuario.clone(), password: senha.to_string() }))
+        .user_agent("DigiVigCam".into());
+    let mut s = Session::describe(url, opcoes).await.map_err(|e| traduzir(&e))?;
+    let i = s
+        .streams()
+        .iter()
+        .position(|s| s.media() == "video" && matches!(s.encoding_name(), "h264" | "h265"))
+        .ok_or(Falha::Outra("A câmera não oferece vídeo H.264 nem H.265."))?;
+    s.setup(i, SetupOptions::default().frame_format(FrameFormat::MP4)).await.map_err(|e| traduzir(&e))?;
+    s.play(PlayOptions::default().initial_timestamp(InitialTimestampPolicy::Permissive))
+        .await
+        .and_then(|s| s.demuxed())
+        .map_err(|e| traduzir(&e))
+}
+
+fn enviar(sessao: &Demuxed, q: &VideoFrame, fila: &Fila, tem_formato: &mut bool) {
+    if !*tem_formato || q.has_new_parameters() {
+        let Some(ParametersRef::Video(p)) = sessao.streams()[q.stream_id()].parameters() else { return };
+        fila.formato(&corpo_formato(p));
+        *tem_formato = true;
+    }
+    // RTP de vídeo usa sempre relógio de 90 kHz.
+    fila.quadro(q.is_random_access_point(), q.timestamp().elapsed() * 100 / 9, q.data());
+}
+
+/// Uma conexão, do início à queda. Devolve também se chegou a receber vídeo.
+async fn conectar(cam: &Camera, fluxo: Fluxo, senha: &str, fila: &Fila) -> (bool, Falha) {
+    let mut sessao = match timeout(LIMITE_CONEXAO, abrir(cam, fluxo, senha)).await {
+        Ok(Ok(s)) => s,
+        Ok(Err(f)) => return (false, f),
+        Err(_) => return (false, Falha::Outra("Sem resposta da câmera. Confira se ela está ligada e na rede.")),
+    };
+    let (mut tem_formato, mut recebeu) = (false, false);
+    // O limite conta desde o último quadro de vídeo: áudio ou metadados não bastam.
+    let mut prazo = tokio::time::Instant::now() + LIMITE_SEM_VIDEO;
+    loop {
+        match tokio::time::timeout_at(prazo, sessao.next()).await {
+            Ok(Some(Ok(CodecItem::VideoFrame(q)))) => {
+                enviar(&sessao, &q, fila, &mut tem_formato);
+                prazo = tokio::time::Instant::now() + LIMITE_SEM_VIDEO;
+                if tem_formato && !recebeu {
+                    recebeu = true;
+                    fila.estado("ao-vivo", "");
+                }
+            }
+            Ok(Some(Ok(_))) => {}
+            Ok(Some(Err(e))) => return (recebeu, traduzir(&e)),
+            Ok(None) => return (recebeu, Falha::Outra("A câmera encerrou a conexão.")),
+            Err(_) => return (recebeu, Falha::Outra("A câmera parou de enviar vídeo.")),
+        }
+    }
+}
+
+/// Mantém a câmera conectada, reconectando com espera crescente. Só termina se a senha for recusada.
+pub async fn manter(cam: Camera, fluxo: Fluxo, senha: String, fila: Arc<Fila>) {
+    let mut espera = 1;
+    loop {
+        fila.estado("conectando", "Conectando…");
+        let (recebeu, falha) = conectar(&cam, fluxo, &senha, &fila).await;
+        match falha {
+            Falha::Senha => {
+                fila.estado("senha", "Usuário ou senha recusados. Corrija em Câmeras.");
+                return;
+            }
+            Falha::Outra(texto) => fila.estado("erro", texto),
+        }
+        espera = if recebeu { 1 } else { (espera * 2).min(30) };
+        tokio::time::sleep(Duration::from_secs(espera)).await;
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn tipos(mut b: &[u8]) -> Vec<u8> {
+        let mut t = vec![];
+        while b.len() >= 5 {
+            let n = u32::from_be_bytes(b[..4].try_into().unwrap()) as usize;
+            t.push(b[4]);
+            b = &b[4 + n..];
+        }
+        assert!(b.is_empty(), "sobra no fim do pacote");
+        t
+    }
+
+    #[test]
+    fn so_comeca_no_quadro_chave() {
+        let f = Fila::default();
+        f.formato(b"hvc1\0");
+        f.quadro(false, 0, b"p");
+        f.quadro(true, 1, b"i");
+        f.quadro(false, 2, b"p");
+        assert_eq!(tipos(&f.retirar()), [TIPO_FORMATO, TIPO_QUADRO, TIPO_QUADRO]);
+    }
+
+    #[test]
+    fn tela_atrasada_descarta_e_espera_chave() {
+        let f = Fila::default();
+        f.quadro(true, 0, b"i");
+        for n in 1..=MAX_NA_FILA as i64 {
+            f.quadro(false, n, b"p");
+        }
+        assert!(f.retirar().is_empty());
+        f.quadro(false, 99, b"p");
+        assert!(f.retirar().is_empty());
+        f.quadro(true, 100, b"i");
+        assert_eq!(tipos(&f.retirar()), [TIPO_QUADRO]);
+    }
+
+    #[test]
+    fn recomecar_repete_estado_e_formato() {
+        let f = Fila::default();
+        f.estado("ao-vivo", "");
+        f.formato(b"hvc1\0");
+        f.quadro(true, 0, b"i");
+        f.retirar();
+        f.recomecar();
+        assert_eq!(tipos(&f.retirar()), [TIPO_ESTADO, TIPO_FORMATO]);
+    }
+
+    #[tokio::test]
+    async fn espera_termina_no_limite_ou_com_novidade() {
+        let f = Arc::new(Fila::default());
+        assert!(f.proximas(Duration::from_millis(20)).await.is_empty());
+        let g = f.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            g.quadro(true, 0, b"i");
+        });
+        assert_eq!(tipos(&f.proximas(Duration::from_secs(5)).await), [TIPO_QUADRO]);
+    }
+}

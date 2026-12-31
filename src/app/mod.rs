@@ -1,0 +1,115 @@
+//! Aplicativo do Windows: uma janela com a tela em HTML dentro do WebView2.
+mod cofre;
+
+use digivigcam::config::Config;
+use digivigcam::ponte::Central;
+use std::borrow::Cow;
+use std::path::PathBuf;
+use tao::dpi::LogicalSize;
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::window::{Fullscreen, WindowBuilder};
+use windows::core::{w, HSTRING};
+use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+use wry::{http, WebContext, WebViewBuilder};
+
+enum Ev {
+    TelaCheia(bool),
+}
+
+fn pasta(base: Option<PathBuf>) -> PathBuf {
+    base.unwrap_or_else(std::env::temp_dir).join("DigiVigCam")
+}
+
+fn arquivo_config() -> PathBuf {
+    pasta(dirs::config_dir()).join("config.json")
+}
+
+/// Um arquivo ilegível é preservado como .invalido em vez de ser sobrescrito.
+fn ler_config() -> Config {
+    let arq = arquivo_config();
+    let Ok(texto) = std::fs::read_to_string(&arq) else { return Config::default() };
+    match serde_json::from_str::<Config>(&texto) {
+        Ok(c) if c.validar().is_ok() => c,
+        _ => {
+            let _ = std::fs::rename(&arq, arq.with_extension("json.invalido"));
+            Config::default()
+        }
+    }
+}
+
+fn gravar_config(c: &Config) -> Result<(), String> {
+    let arq = arquivo_config();
+    let gravar = || -> std::io::Result<()> {
+        if let Some(p) = arq.parent() {
+            std::fs::create_dir_all(p)?;
+        }
+        let tmp = arq.with_extension("json.novo");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(c)?)?;
+        std::fs::rename(&tmp, &arq)
+    };
+    gravar().map_err(|e| format!("Não foi possível salvar o cadastro: {e}"))
+}
+
+fn iniciar() -> Result<(), String> {
+    let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+    let central = Central::nova(ler_config(), Box::new(cofre::CofreWindows), Box::new(gravar_config), rt.handle().clone());
+
+    let eventos = EventLoopBuilder::<Ev>::with_user_event().build();
+    let proxy = eventos.create_proxy();
+    let janela = WindowBuilder::new()
+        .with_title("DigiVigCam")
+        .with_inner_size(LogicalSize::new(1280.0, 760.0))
+        .with_min_inner_size(LogicalSize::new(640.0, 420.0))
+        .build(&eventos)
+        .map_err(|e| e.to_string())?;
+
+    let mut contexto = WebContext::new(Some(pasta(dirs::data_local_dir()).join("webview")));
+    let alca = rt.handle().clone();
+    let webview = WebViewBuilder::new_with_web_context(&mut contexto)
+        .with_asynchronous_custom_protocol("cam".into(), move |_, pedido, resposta| {
+            let central = central.clone();
+            alca.spawn(async move {
+                let r = central.atender(pedido.method().as_str(), pedido.uri().path(), pedido.body()).await;
+                let r = http::Response::builder()
+                    .status(r.codigo)
+                    .header("Content-Type", r.tipo)
+                    .header("Cache-Control", "no-store")
+                    .body(Cow::<[u8]>::Owned(r.corpo))
+                    .unwrap_or_default();
+                resposta.respond(r);
+            });
+        })
+        .with_ipc_handler(move |pedido| {
+            let _ = match pedido.body().as_str() {
+                "tela-cheia" => proxy.send_event(Ev::TelaCheia(true)),
+                "janela" => proxy.send_event(Ev::TelaCheia(false)),
+                _ => Ok(()),
+            };
+        })
+        // A janela só mostra a própria tela; qualquer outro endereço é recusado.
+        .with_navigation_handler(|url| url.starts_with("http://cam.localhost/") || url.starts_with("cam://"))
+        .with_url("cam://localhost/")
+        .build(&janela)
+        .map_err(|e| format!("Não foi possível abrir o WebView2: {e}"))?;
+
+    eventos.run(move |ev, _, fluxo| {
+        // Mantém a janela, o WebView e o Tokio vivos enquanto o programa roda.
+        let _ = (&webview, &rt);
+        *fluxo = ControlFlow::Wait;
+        match ev {
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *fluxo = ControlFlow::Exit,
+            Event::UserEvent(Ev::TelaCheia(sim)) => {
+                janela.set_fullscreen(sim.then_some(Fullscreen::Borderless(None)));
+            }
+            _ => {}
+        }
+    })
+}
+
+pub fn executar() {
+    if let Err(e) = iniciar() {
+        // SAFETY: textos válidos durante a chamada.
+        unsafe { MessageBoxW(None, &HSTRING::from(e), w!("DigiVigCam"), MB_OK | MB_ICONERROR) };
+    }
+}

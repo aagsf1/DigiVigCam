@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<link rel="icon" href="data:,">
+<title>DigiVigCam</title>
+<style>
+  :root { color-scheme: dark; --fundo:#101416; --peca:#1a2023; --borda:#2f393e; --texto:#e8edef; --fraco:#a3b0b6; --destaque:#5cc3b0; --alerta:#f0b45a }
+  * { box-sizing: border-box }
+  body { margin:0; height:100vh; display:flex; flex-direction:column; background:var(--fundo); color:var(--texto); font:15px/1.45 "Segoe UI",system-ui,sans-serif }
+  header { display:flex; align-items:center; justify-content:space-between; padding:8px 14px }
+  h1 { font-size:16px; margin:0 } h2 { font-size:18px; margin:0 0 12px }
+  button { font:inherit; color:var(--texto); background:var(--peca); border:1px solid var(--borda); border-radius:6px; padding:6px 14px; cursor:pointer }
+  button:hover { border-color:var(--destaque) } button.principal { background:var(--destaque); color:#08211c; border-color:var(--destaque) }
+  :focus-visible { outline:2px solid var(--destaque); outline-offset:2px }
+  main { flex:1; min-height:0; display:grid; gap:6px; padding:0 6px 6px; grid-auto-rows:minmax(0,1fr) }
+  .cam { position:relative; min-width:0; min-height:0; padding:0; border-radius:6px; overflow:hidden; background:#000; border:1px solid var(--borda) }
+  .cam canvas { width:100%; height:100%; object-fit:contain; display:block }
+  .cam .nome { position:absolute; left:8px; bottom:8px; padding:2px 8px; border-radius:4px; background:#000b; font-size:13px }
+  .cam .aviso { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; background:#000a; color:var(--fraco) }
+  .cam .aviso.problema { color:var(--alerta) } .cam .aviso:empty { display:none }
+  body.foco header { display:none } body.foco main { padding:0; grid-template-columns:1fr !important } body.foco .cam { border:0; border-radius:0 } body.foco .cam:not(.ampliada) { display:none }
+  #vazio { margin:auto; text-align:center; color:var(--fraco) }
+  dialog { width:min(820px,94vw); max-height:90vh; background:var(--fundo); color:var(--texto); border:1px solid var(--borda); border-radius:10px; padding:20px } dialog::backdrop { background:#000a }
+  fieldset { border:1px solid var(--borda); border-radius:8px; margin:0 0 12px; padding:12px; display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:10px; align-items:end }
+  label { display:grid; gap:4px; font-size:13px; color:var(--fraco) }
+  input,select { font:inherit; color:var(--texto); background:var(--peca); border:1px solid var(--borda); border-radius:6px; padding:6px 8px; width:100% }
+  .acoes { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap } #erro { color:var(--alerta); min-height:1.5em; margin:4px 0 8px }
+</style>
+</head>
+<body>
+<header><h1>DigiVigCam</h1><button id="abrir">Câmeras</button></header>
+<main id="mosaico"></main>
+<dialog id="cadastro" aria-labelledby="titulo">
+  <h2 id="titulo">Câmeras</h2>
+  <form id="form"><div id="lista"></div><p id="erro" role="alert"></p>
+    <div class="acoes"><button type="button" id="nova">Adicionar câmera</button><button type="button" id="cancelar">Cancelar</button><button class="principal">Salvar</button></div>
+  </form>
+</dialog>
+<script>
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+let telas = [];
+
+class Tela {
+  constructor(cam) {
+    this.cam = cam; this.viva = true; this.quadros = 0;
+    this.el = document.createElement('button');
+    this.el.className = 'cam'; this.el.dataset.id = cam.id;
+    this.el.setAttribute('aria-label', cam.nome + ': ampliar ou voltar ao mosaico');
+    this.canvas = document.createElement('canvas');
+    this.nome = Object.assign(document.createElement('span'), { className: 'nome', textContent: cam.nome });
+    this.aviso = Object.assign(document.createElement('span'), { className: 'aviso', textContent: 'Conectando…' });
+    this.el.append(this.canvas, this.nome, this.aviso);
+    this.el.onclick = () => ampliar(this.el.classList.contains('ampliada') ? null : this);
+    this.ctx = this.canvas.getContext('2d', { alpha: false, desynchronized: true });
+    this.receber();
+  }
+  avisar(texto, problema) { this.aviso.textContent = texto; this.aviso.classList.toggle('problema', !!problema); }
+  fechar() { this.viva = false; this.soltar(); this.el.remove(); }
+  soltar() { if (this.dec && this.dec.state !== 'closed') this.dec.close(); this.dec = null; }
+
+  // Pede pacotes em sequência; cada resposta traz tudo o que chegou desde a anterior.
+  async receber() {
+    let inicio = true;
+    while (this.viva) {
+      try {
+        const r = await fetch(`/video/${this.cam.id}${inicio ? '/inicio' : ''}`);
+        if (!r.ok) throw new Error(r.status);
+        const b = await r.arrayBuffer();
+        inicio = false;
+        const v = new DataView(b);
+        for (let p = 0; p < b.byteLength && this.viva;) {
+          const n = v.getUint32(p);
+          await this.tratar(v.getUint8(p + 4), new Uint8Array(b, p + 5, n - 1));
+          p += 4 + n;
+        }
+        if (this.reiniciar) { this.reiniciar = false; inicio = true; await pausa(500); }
+      } catch { inicio = true; await pausa(1000); }
+    }
+  }
+  async tratar(tipo, d) {
+    const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
+    if (tipo === 2) {
+      this.estado = JSON.parse(new TextDecoder().decode(d));
+      this.mostrarEstado();
+    } else if (tipo === 0) {
+      const z = d.indexOf(0), codec = new TextDecoder().decode(d.subarray(0, z));
+      await this.preparar({ codec, codedWidth: v.getUint16(z + 1), codedHeight: v.getUint16(z + 3), description: d.slice(z + 5), optimizeForLatency: true });
+    } else if (tipo === 1 && this.dec) {
+      const chave = d[8] === 1;
+      // Decodificador acumulando quadros é atraso: pula até o próximo quadro-chave.
+      if (this.dec.decodeQueueSize > 15) this.pular = true;
+      if (this.pular && !chave) return;
+      this.pular = false;
+      this.dec.decode(new EncodedVideoChunk({ type: chave ? 'key' : 'delta', timestamp: Number(v.getBigInt64(0)), data: d.subarray(9) }));
+    }
+  }
+  mostrarEstado() {
+    const e = this.estado;
+    if (e && !(this.semSuporte && e.estado === 'ao-vivo')) this.avisar(e.texto, e.estado === 'erro' || e.estado === 'senha');
+  }
+  async preparar(cfg) {
+    this.soltar();
+    this.semSuporte = !('VideoDecoder' in window) || !(await VideoDecoder.isConfigSupported(cfg).catch(() => ({}))).supported;
+    if (this.semSuporte) {
+      const h265 = /^h(vc|ev)1/.test(cfg.codec);
+      this.avisar(h265 ? 'Este computador não conseguiu exibir H.265. Mude o vídeo desta câmera para H.264.' : 'Formato de vídeo não suportado.', true);
+      return;
+    }
+    const dec = new VideoDecoder({
+      output: (q) => {
+        if (this.canvas.width !== q.displayWidth || this.canvas.height !== q.displayHeight) { this.canvas.width = q.displayWidth; this.canvas.height = q.displayHeight; }
+        this.ctx.drawImage(q, 0, 0); q.close(); this.quadros++;
+      },
+      error: () => { if (this.dec === dec) { this.dec = null; this.reiniciar = true; } },
+    });
+    dec.configure(cfg); this.dec = dec; this.pular = false;
+    this.mostrarEstado(); // apaga um aviso de formato que já não vale
+  }
+}
+
+const post = (url, dados) => fetch(url, { method: 'POST', body: dados === undefined ? '' : JSON.stringify(dados) });
+const ampliada = () => telas.find((t) => t.el.classList.contains('ampliada'));
+function ampliar(tela) {
+  const antes = ampliada();
+  if (antes) { antes.el.classList.remove('ampliada'); post(`/api/fluxo/${antes.cam.id}/secundario`); }
+  if (tela) { tela.el.classList.add('ampliada'); post(`/api/fluxo/${tela.cam.id}/principal`); }
+  document.body.classList.toggle('foco', !!tela);
+  window.ipc?.postMessage(tela ? 'tela-cheia' : 'janela');
+}
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && ampliada() && !$('#cadastro').open) ampliar(null); });
+
+async function carregar() {
+  const cams = await (await fetch('/api/cameras')).json();
+  telas.forEach((t) => t.fechar());
+  const m = $('#mosaico'); m.replaceChildren();
+  telas = cams.map((c) => new Tela(c));
+  m.append(...telas.map((t) => t.el));
+  m.style.gridTemplateColumns = `repeat(${Math.ceil(Math.sqrt(cams.length)) || 1}, minmax(0, 1fr))`;
+  if (!cams.length) m.append(Object.assign(document.createElement('p'), { id: 'vazio', textContent: 'Nenhuma câmera cadastrada. Clique em Câmeras para começar.' }));
+  return cams;
+}
+
+function linha(c) {
+  const f = document.createElement('fieldset'); f.dataset.id = c.id;
+  f.innerHTML = `<label>Nome<input name="nome" required maxlength="40"></label><label>IP na rede da casa<input name="ip" required placeholder="192.168.1.50"></label>
+    <label>Tipo<select name="familia"><option value="uniview">Guard Home</option><option value="xiongmai">VMS (Xiongmai)</option></select></label>
+    <label>Usuário<input name="usuario" required autocomplete="off"></label><label>Senha<input name="senha" type="password" autocomplete="new-password"></label><button type="button">Remover</button>`;
+  for (const k of ['nome', 'ip', 'familia', 'usuario']) if (c[k]) $(`[name=${k}]`, f).value = c[k];
+  f.dataset.porta = c.porta || 554;
+  if (c.temSenha) $('[name=senha]', f).placeholder = 'já guardada';
+  $('button', f).onclick = () => f.remove();
+  return f;
+}
+const proximoId = () => Math.max(0, ...telas.map((t) => t.cam.id), ...[...document.querySelectorAll('fieldset')].map((f) => +f.dataset.id)) + 1;
+$('#abrir').onclick = async () => {
+  const cams = await (await fetch('/api/cameras')).json();
+  $('#lista').replaceChildren(...cams.map(linha)); $('#erro').textContent = '';
+  if (!cams.length) $('#nova').click();
+  $('#cadastro').showModal();
+};
+$('#nova').onclick = () => $('#lista').append(linha({ id: proximoId() }));
+$('#cancelar').onclick = () => $('#cadastro').close();
+$('#cadastro').addEventListener('close', () => $('#lista').replaceChildren());
+$('#form').onsubmit = async (e) => {
+  e.preventDefault();
+  const dados = [...document.querySelectorAll('fieldset')].map((f) => {
+    const o = { id: +f.dataset.id, porta: +f.dataset.porta };
+    for (const i of f.querySelectorAll('[name]')) o[i.name] = i.name === 'senha' ? i.value : i.value.trim();
+    return o;
+  });
+  const r = await post('/api/cameras', dados);
+  if (!r.ok) { $('#erro').textContent = (await r.json()).erro; return; }
+  $('#cadastro').close(); carregar();
+};
+carregar();
+</script>
+</body>
+</html>
