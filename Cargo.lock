@@ -1978,8 +1978,6 @@ dependencies = [
 [[package]]
 name = "retina"
 version = "0.4.23"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "107d1cec48b10b5cee81636110bca83af04d04ee1ee3d681cfb0ab22d02f570b"
 dependencies = [
  "base64",
  "bitstream-io",

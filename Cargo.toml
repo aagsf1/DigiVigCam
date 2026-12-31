@@ -34,3 +34,10 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
+
+# retina 0.4.23 com uma correção: aceita câmeras que trocam o nonce a cada pedido (ver vendor/retina/ALTERACOES.md).
+[patch.crates-io]
+retina = { path = "vendor/retina" }
+
+[workspace]
+exclude = ["vendor/retina"]

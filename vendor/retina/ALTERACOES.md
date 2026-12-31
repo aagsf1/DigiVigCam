@@ -1,0 +1,7 @@
+# Alterações sobre a retina 0.4.23
+
+Origem: https://github.com/scottlamb/retina (MIT ou Apache-2.0).
+
+- `src/client/mod.rs`, `send`: quando a câmera já aceitou o login no DESCRIBE e depois responde 401, repete o pedido
+  uma vez com o nonce novo. O DESCRIBE nunca é repetido, para não enviar duas vezes uma senha errada.
+- Removidos os benchmarks, exemplos e arquivos de teste.
