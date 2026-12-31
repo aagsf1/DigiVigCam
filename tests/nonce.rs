@@ -33,6 +33,7 @@ async fn pedidos(senha_certa: bool) -> Vec<(String, bool)> {
                     metodo = l.split(' ').next().unwrap().to_string();
                 }
             } else {
+                assert!(login.is_empty() || login.find("nonce=") < login.find("uri="), "{login}");
                 let ok = valido && senha_certa && login.contains(&format!("nonce=\"{n:032x}\""));
                 if !login.is_empty() {
                     v.lock().unwrap().push((metodo.clone(), ok));

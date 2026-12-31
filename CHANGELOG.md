@@ -2,6 +2,12 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.2.1 (2026-12-31)
+
+- Quando a câmera recusa o login, a mensagem mostra qual usuário foi enviado e o que ela respondeu. A senha nunca aparece.
+- Novo: **Mostrar senha** no cadastro, para conferir o que foi digitado antes de salvar.
+- O pedido de login passa a trazer os campos na ordem mais comum, a mesma do VLC, para câmeras menos tolerantes.
+
 ## 0.2.0 (2026-12-31)
 
 - Novo: instalador para Windows 11, só para o usuário atual, sem exigir administrador. Na desinstalação, você escolhe se quer apagar também o cadastro e as senhas.

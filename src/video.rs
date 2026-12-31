@@ -156,21 +156,26 @@ fn corpo_formato(p: &VideoParameters) -> Vec<u8> {
 #[derive(Debug, PartialEq, Eq)]
 enum Falha {
     /// Não insiste: repetir um login recusado pode bloquear a conta na câmera.
-    Parar(&'static str),
+    Parar(String),
     Outra(&'static str),
 }
 
 /// Traduz o erro sem repassar o texto original, que pode conter o endereço com a senha.
 /// `login`: o erro veio do primeiro pedido, em que a câmera confere usuário e senha.
-fn traduzir(e: &retina::Error, login: bool) -> Falha {
+fn traduzir(e: &retina::Error, login: bool, usuario: &str) -> Falha {
+    let bruto = e.to_string();
     match e.status_code() {
         // A biblioteca só diz "after trying" quando a senha foi mesmo enviada e recusada.
-        Some(401) if login && e.to_string().contains("after trying") => {
-            Falha::Parar("Usuário ou senha recusados. Corrija em Câmeras.")
+        Some(401) if login && bruto.contains("after trying") => {
+            // Só o texto da resposta, entre colchetes: ajuda a saber por que a câmera recusou.
+            let resposta = bruto.split_once("auth [").and_then(|(_, r)| r.split_once(']')).map_or("", |(r, _)| r);
+            Falha::Parar(format!(
+                "A câmera recusou o usuário “{usuario}” ou a senha dele. Corrija em Câmeras.\nResposta da câmera: 401 {resposta}"
+            ))
         }
-        Some(401) if login => Falha::Parar("A câmera pediu um tipo de login que o programa não conhece."),
+        Some(401) if login => Falha::Parar("A câmera pediu um tipo de login que o programa não conhece.".into()),
         Some(401) => Falha::Outra("A câmera aceitou a senha, mas encerrou o acesso."),
-        Some(403) => Falha::Parar("A câmera negou o acesso. Pode ser falta de permissão do usuário ou bloqueio temporário."),
+        Some(403) => Falha::Parar("A câmera negou o acesso. Pode ser falta de permissão do usuário ou bloqueio temporário.".into()),
         Some(404 | 454) => Falha::Outra("A câmera não reconhece este endereço de vídeo. Confira o tipo."),
         Some(453 | 503) => Falha::Outra("A câmera recusou mais uma conexão. Feche outros programas que a usam."),
         _ => Falha::Outra("Sem resposta da câmera. Confira se ela está ligada e na rede."),
@@ -182,17 +187,17 @@ async fn abrir(cam: &Camera, fluxo: Fluxo, senha: &str) -> Result<Demuxed, Falha
     let opcoes = SessionOptions::default()
         .creds(Some(Credentials { username: cam.usuario.clone(), password: senha.to_string() }))
         .user_agent("DigiVigCam".into());
-    let mut s = Session::describe(url, opcoes).await.map_err(|e| traduzir(&e, true))?;
+    let mut s = Session::describe(url, opcoes).await.map_err(|e| traduzir(&e, true, &cam.usuario))?;
     let i = s
         .streams()
         .iter()
         .position(|s| s.media() == "video" && matches!(s.encoding_name(), "h264" | "h265"))
         .ok_or(Falha::Outra("A câmera não oferece vídeo H.264 nem H.265."))?;
-    s.setup(i, SetupOptions::default().frame_format(FrameFormat::MP4)).await.map_err(|e| traduzir(&e, false))?;
+    s.setup(i, SetupOptions::default().frame_format(FrameFormat::MP4)).await.map_err(|e| traduzir(&e, false, &cam.usuario))?;
     s.play(PlayOptions::default().initial_timestamp(InitialTimestampPolicy::Permissive))
         .await
         .and_then(|s| s.demuxed())
-        .map_err(|e| traduzir(&e, false))
+        .map_err(|e| traduzir(&e, false, &cam.usuario))
 }
 
 fn enviar(sessao: &Demuxed, q: &VideoFrame, fila: &Fila, tem_formato: &mut bool) {
@@ -226,7 +231,7 @@ async fn conectar(cam: &Camera, fluxo: Fluxo, senha: &str, fila: &Fila) -> (bool
                 }
             }
             Ok(Some(Ok(_))) => {}
-            Ok(Some(Err(e))) => return (recebeu, traduzir(&e, false)),
+            Ok(Some(Err(e))) => return (recebeu, traduzir(&e, false, &cam.usuario)),
             Ok(None) => return (recebeu, Falha::Outra("A câmera encerrou a conexão.")),
             Err(_) => return (recebeu, Falha::Outra("A câmera parou de enviar vídeo.")),
         }
@@ -242,7 +247,7 @@ pub async fn manter(cam: Camera, fluxo: Fluxo, senha: String, fila: Arc<Fila>) {
         let (recebeu, falha) = conectar(&cam, fluxo, &senha, &fila).await;
         match falha {
             Falha::Parar(texto) => {
-                fila.estado("senha", texto);
+                fila.estado("senha", &texto);
                 return;
             }
             Falha::Outra(texto) => fila.estado("erro", &format!("{texto} Tentando de novo…")),

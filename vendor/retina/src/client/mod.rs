@@ -1530,7 +1530,10 @@ impl RtspConnection {
                         method: req.method().clone(),
                         cseq,
                         status: resp.status_code,
-                        description: "Received Unauthorized after trying digest auth".into(),
+                        description: format!(
+                            "Received Unauthorized after trying digest auth [{}]",
+                            resp.reason_phrase
+                        ),
                     })
                 }
                 let www_authenticate = match resp.headers.get("WWW-Authenticate") {
@@ -1661,6 +1664,7 @@ impl RtspConnection {
                     body: Some(&[]),
                 })
                 .map_err(|e| wrap!(ErrorInt::Internal(e.into())))?;
+            let authorization = usual_digest_order(&authorization);
             let headers = req.headers_mut();
             headers.insert(
                 msg::HeaderName::AUTHORIZATION,
@@ -1685,6 +1689,28 @@ impl RtspConnection {
 
         Ok(cseq)
     }
+}
+
+/// DigiVigCam: puts `nonce` before `uri`, the order used by VLC/live555 and by the RFC examples.
+/// Order is irrelevant by the standard, but simple parsers in cameras may depend on it.
+fn usual_digest_order(authorization: &str) -> String {
+    let Some(uri) = authorization.find(", uri=\"") else {
+        return authorization.to_owned();
+    };
+    let Some(nonce) = authorization[uri..].find(", nonce=\"").map(|i| uri + i) else {
+        return authorization.to_owned();
+    };
+    let value = nonce + ", nonce=\"".len();
+    let Some(end) = authorization[value..].find('"').map(|i| value + i + 1) else {
+        return authorization.to_owned();
+    };
+    [
+        &authorization[..uri],
+        &authorization[nonce..end],
+        &authorization[uri..nonce],
+        &authorization[end..],
+    ]
+    .concat()
 }
 
 const DEFAULT_USER_AGENT: &str = concat!("retina_", env!("CARGO_PKG_VERSION"));

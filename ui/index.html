@@ -18,7 +18,7 @@
   .cam { position:relative; min-width:0; min-height:0; padding:0; border-radius:6px; overflow:hidden; background:#000; border:1px solid var(--borda) }
   .cam canvas { width:100%; height:100%; object-fit:contain; display:block }
   .cam .nome { position:absolute; left:8px; bottom:8px; padding:2px 8px; border-radius:4px; background:#000b; font-size:13px }
-  .cam .aviso { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; background:#000a; color:var(--fraco) }
+  .cam .aviso { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; background:#000a; color:var(--fraco); white-space:pre-line }
   .cam .aviso.problema { color:var(--alerta) } .cam .aviso:empty { display:none }
   body.foco header { display:none } body.foco main { padding:0; grid-template-columns:1fr !important } body.foco .cam { border:0; border-radius:0 } body.foco .cam:not(.ampliada) { display:none }
   #vazio { margin:auto; text-align:center; color:var(--fraco) }
@@ -26,6 +26,7 @@
   fieldset { border:1px solid var(--borda); border-radius:8px; margin:0 0 12px; padding:12px; display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:10px; align-items:end }
   label { display:grid; gap:4px; font-size:13px; color:var(--fraco) }
   input,select { font:inherit; color:var(--texto); background:var(--peca); border:1px solid var(--borda); border-radius:6px; padding:6px 8px; width:100% }
+  .ver { display:flex; align-items:center; gap:8px; padding-bottom:8px } .ver input { width:auto }
   .acoes { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap } #erro { color:var(--alerta); min-height:1.5em; margin:4px 0 8px }
 </style>
 </head>
@@ -148,10 +149,11 @@ function linha(c) {
   const f = document.createElement('fieldset'); f.dataset.id = c.id;
   f.innerHTML = `<label>Nome<input name="nome" required maxlength="40"></label><label>IP na rede da casa<input name="ip" required placeholder="192.168.1.50"></label>
     <label>Tipo<select name="familia"><option value="uniview">Guard Home</option><option value="xiongmai">VMS (Xiongmai)</option></select></label>
-    <label>Usuário<input name="usuario" required autocomplete="off"></label><label>Senha<input name="senha" type="password" autocomplete="new-password"></label><button type="button">Remover</button>`;
+    <label>Usuário<input name="usuario" required autocomplete="off"></label><label>Senha<input name="senha" type="password" autocomplete="new-password"></label><label class="ver"><input type="checkbox">Mostrar senha</label><button type="button">Remover</button>`;
   for (const k of ['nome', 'ip', 'familia', 'usuario']) if (c[k]) $(`[name=${k}]`, f).value = c[k];
   f.dataset.porta = c.porta || 554;
   if (c.temSenha) $('[name=senha]', f).placeholder = 'já guardada';
+  $('[type=checkbox]', f).onchange = (e) => { $('[name=senha]', f).type = e.target.checked ? 'text' : 'password'; };
   $('button', f).onclick = () => f.remove();
   return f;
 }
