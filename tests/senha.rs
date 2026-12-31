@@ -38,5 +38,5 @@ async fn senha_recusada_nao_e_repetida() {
     assert_eq!(tentativas.load(Ordering::SeqCst), 1);
     let pacote = fila.proximas(Duration::from_millis(10)).await;
     let texto = String::from_utf8_lossy(&pacote);
-    assert!(texto.contains(r#""estado":"senha""#) && !texto.contains("segredo"), "{texto}");
+    assert!(texto.contains("Usuário ou senha recusados") && !texto.contains("segredo"), "{texto}");
 }
