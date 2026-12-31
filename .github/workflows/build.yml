@@ -9,9 +9,17 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: windows-${{ hashFiles('Cargo.lock') }}-
       - run: cargo test --locked
       - run: cargo build --release --locked
-      - run: node tests/janela.mjs target/release/digivigcam.exe
+      - name: Abrir o programa e testar a janela
+        run: node tests/janela.mjs target/release/digivigcam.exe
         timeout-minutes: 3
       - uses: actions/upload-artifact@v4
         with:

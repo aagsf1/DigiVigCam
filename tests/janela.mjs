@@ -1,5 +1,5 @@
 // Abre o programa de verdade no Windows e confere tela, cadastro e cofre de senhas. Uso: node tests/janela.mjs <exe>
-import { spawn } from 'node:child_process';
+import { execSync, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -15,6 +15,13 @@ try {
     try { alvo = (await (await fetch('http://127.0.0.1:9222/json')).json()).find((t) => t.type === 'page'); } catch {}
   }
   conferir('janela aberta', !!alvo, alvo?.url ?? `saída ${saiu}`);
+  if (!alvo) {
+    // Diagnóstico: título da janela (ou da caixa de erro) e linha de comando do WebView2.
+    const ps = (c) => { try { return execSync(`powershell -NoProfile -Command "${c}"`, { encoding: 'utf8' }); } catch (e) { return String(e); } };
+    console.log(ps('Get-Process digivigcam | Format-List Id,MainWindowTitle,Responding'));
+    console.log(ps("Get-CimInstance Win32_Process | Where-Object Name -eq 'msedgewebview2.exe' | Select-Object -First 2 -ExpandProperty CommandLine"));
+    try { console.log(await (await fetch('http://127.0.0.1:9222/json')).text()); } catch (e) { console.log('porta de teste:', e.cause?.code ?? e.message); }
+  }
   if (alvo) {
     const ws = new WebSocket(alvo.webSocketDebuggerUrl);
     await new Promise((r) => { ws.onopen = r; });
