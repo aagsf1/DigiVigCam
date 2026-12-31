@@ -66,7 +66,10 @@ fn iniciar() -> Result<(), String> {
 
     let mut contexto = WebContext::new(Some(pasta(dirs::data_local_dir()).join("webview")));
     let alca = rt.handle().clone();
-    let webview = WebViewBuilder::new_with_web_context(&mut contexto)
+    let construtor = WebViewBuilder::new_with_web_context(&mut contexto);
+    #[cfg(feature = "teste-janela")]
+    let construtor = wry::WebViewBuilderExtWindows::with_additional_browser_args(construtor, "--remote-debugging-port=9222");
+    let webview = construtor
         .with_asynchronous_custom_protocol("cam".into(), move |_, pedido, resposta| {
             let central = central.clone();
             alca.spawn(async move {

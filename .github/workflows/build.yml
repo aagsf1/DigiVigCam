@@ -17,10 +17,19 @@ jobs:
           key: windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: windows-${{ hashFiles('Cargo.lock') }}-
       - run: cargo test --locked
-      - run: cargo build --release --locked
+      - run: cargo build --locked --features teste-janela
       - name: Abrir o programa e testar a janela
-        run: node tests/janela.mjs target/release/digivigcam.exe
+        run: node tests/janela.mjs target/debug/digivigcam.exe
         timeout-minutes: 3
+      - run: cargo build --release --locked
+      - name: Conferir que o programa final abre
+        shell: pwsh
+        run: |
+          $p = Start-Process target/release/digivigcam.exe -PassThru
+          Start-Sleep 8
+          $p.Refresh()
+          if ($p.HasExited -or $p.MainWindowTitle -ne 'DigiVigCam') { throw "Não abriu: $($p.MainWindowTitle)" }
+          Stop-Process $p
       - uses: actions/upload-artifact@v4
         with:
           name: DigiVigCam

@@ -6,6 +6,10 @@ description = "Reúne câmeras de vigilância de fabricantes diferentes em um s�
 license = "MIT"
 publish = false
 
+[features]
+# Abre uma porta de depuração local para tests/janela.mjs. Nunca use no programa distribuído.
+teste-janela = []
+
 [dependencies]
 bytes = "1"
 futures-util = { version = "0.3", default-features = false }

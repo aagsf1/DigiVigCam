@@ -1,11 +1,12 @@
-// Abre o programa de verdade no Windows e confere tela, cadastro e cofre de senhas. Uso: node tests/janela.mjs <exe>
+// Abre o programa no Windows e confere tela, cadastro e cofre de senhas.
+// Uso: cargo build --features teste-janela && node tests/janela.mjs target/debug/digivigcam.exe
 import { execSync, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const conferir = (nome, ok, extra = '') => { console.log(ok ? 'ok   ' : 'FALHA', nome, extra); if (!ok) process.exitCode = 1; };
-const app = spawn(process.argv[2], [], { stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222' } });
+const app = spawn(process.argv[2], [], { stdio: 'ignore' });
 let saiu = null;
 app.on('exit', (c) => { saiu = c; });
 try {
