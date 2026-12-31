@@ -27,9 +27,11 @@ try {
     const ws = new WebSocket(alvo.webSocketDebuggerUrl);
     await new Promise((r) => { ws.onopen = r; });
     let n = 0;
+    const respostas = new Map();
+    ws.onmessage = (m) => { const d = JSON.parse(m.data); respostas.get(d.id)?.(d.result?.result?.value); };
     const ev = (expression) => new Promise((r) => {
       const id = ++n;
-      ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (d.id === id) r(d.result?.result?.value); });
+      respostas.set(id, r);
       ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
     });
     await espera(1500);

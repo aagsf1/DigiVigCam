@@ -213,15 +213,16 @@ async fn conectar(cam: &Camera, fluxo: Fluxo, senha: &str, fila: &Fila) -> (bool
 /// Mantém a câmera conectada, reconectando com espera crescente. Só termina se a senha for recusada.
 pub async fn manter(cam: Camera, fluxo: Fluxo, senha: String, fila: Arc<Fila>) {
     let mut espera = 1;
+    // Só na primeira vez: depois, o motivo da falha fica na tela até a imagem voltar.
+    fila.estado("conectando", "Conectando…");
     loop {
-        fila.estado("conectando", "Conectando…");
         let (recebeu, falha) = conectar(&cam, fluxo, &senha, &fila).await;
         match falha {
             Falha::Senha => {
                 fila.estado("senha", "Usuário ou senha recusados. Corrija em Câmeras.");
                 return;
             }
-            Falha::Outra(texto) => fila.estado("erro", texto),
+            Falha::Outra(texto) => fila.estado("erro", &format!("{texto} Tentando de novo…")),
         }
         espera = if recebeu { 1 } else { (espera * 2).min(30) };
         tokio::time::sleep(Duration::from_secs(espera)).await;
