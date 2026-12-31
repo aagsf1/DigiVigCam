@@ -74,8 +74,10 @@ impl Fila {
                 return;
             }
             i.esperar_chave = false;
-            let mut b = BytesMut::with_capacity(9 + dados.len());
+            let mut b = BytesMut::with_capacity(17 + dados.len());
             b.put_i64(micros);
+            // Hora da chegada, para a tela medir quanto do atraso é do programa.
+            b.put_f64(agora_ms());
             b.put_u8(chave.into());
             b.put_slice(dados);
             i.quadros.push_back(mensagem(TIPO_QUADRO, &b));
@@ -133,6 +135,10 @@ impl Fila {
     }
 }
 
+fn agora_ms() -> f64 {
+    std::time::UNIX_EPOCH.elapsed().map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
 /// `[tamanho: u32][tipo: u8][corpo]`, em ordem de rede.
 fn mensagem(tipo: u8, corpo: &[u8]) -> Bytes {
     let mut b = BytesMut::with_capacity(5 + corpo.len());
@@ -149,7 +155,17 @@ fn corpo_formato(p: &VideoParameters) -> Vec<u8> {
     b.put_u8(0);
     b.put_u16(l.try_into().unwrap_or(u16::MAX));
     b.put_u16(a.try_into().unwrap_or(u16::MAX));
-    b.put_slice(p.extra_data());
+    // Reordenação declarada pela câmera (255: desconhecida), só para o medidor de atraso.
+    match crate::sem_espera::hvcc(p.extra_data()).filter(|_| p.rfc6381_codec().starts_with('h')) {
+        Some((novo, reordenacao)) => {
+            b.put_u8(reordenacao.min(254) as u8);
+            b.put_slice(&novo);
+        }
+        None => {
+            b.put_u8(255);
+            b.put_slice(p.extra_data());
+        }
+    }
     b
 }
 

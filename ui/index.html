@@ -12,12 +12,13 @@
   header { display:flex; align-items:center; justify-content:space-between; padding:8px 14px }
   h1 { font-size:16px; margin:0 } h2 { font-size:18px; margin:0 0 12px; display:flex; justify-content:space-between; align-items:baseline } small { font-size:13px; font-weight:400; color:var(--fraco) }
   button { font:inherit; color:var(--texto); background:var(--peca); border:1px solid var(--borda); border-radius:6px; padding:6px 14px; cursor:pointer }
-  button:hover { border-color:var(--destaque) } button.principal { background:var(--destaque); color:#08211c; border-color:var(--destaque) }
+  button:hover { border-color:var(--destaque) } button[aria-pressed=true] { border-color:var(--destaque); color:var(--destaque) } button.principal { background:var(--destaque); color:#08211c; border-color:var(--destaque) }
   :focus-visible { outline:2px solid var(--destaque); outline-offset:2px }
   main { flex:1; min-height:0; display:grid; gap:6px; padding:0 6px 6px; grid-auto-rows:minmax(0,1fr) }
   .cam { position:relative; min-width:0; min-height:0; padding:0; border-radius:6px; overflow:hidden; background:#000; border:1px solid var(--borda) }
   .cam canvas { width:100%; height:100%; object-fit:contain; display:block }
   .cam .nome { position:absolute; left:8px; bottom:8px; padding:2px 8px; border-radius:4px; background:#000b; font-size:13px }
+  .cam .medidor { display:none; position:absolute; left:8px; top:8px; padding:6px 10px; border-radius:4px; background:#000c; font-size:13px; text-align:left; white-space:pre-line } body.medindo .medidor { display:block }
   .cam .aviso { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; background:#000a; color:var(--fraco); white-space:pre-line }
   .cam .aviso.problema { color:var(--alerta) } .cam .aviso:empty { display:none }
   body.foco header { display:none } body.foco main { padding:0; grid-template-columns:1fr !important } body.foco .cam { border:0; border-radius:0 } body.foco .cam:not(.ampliada) { display:none }
@@ -31,7 +32,7 @@
 </style>
 </head>
 <body>
-<header><h1>DigiVigCam</h1><button id="abrir">Câmeras</button></header>
+<header><h1>DigiVigCam</h1><div class="acoes"><button id="medir" aria-pressed="false" title="Tecla M">Medir atraso</button><button id="abrir">Câmeras</button></div></header>
 <main id="mosaico"></main>
 <dialog id="cadastro" aria-labelledby="titulo">
   <h2 id="titulo">Câmeras <small>DigiVigCam {{VERSAO}}</small></h2>
@@ -42,6 +43,7 @@
 <script>
 'use strict';
 const $ = (s, r = document) => r.querySelector(s);
+const agora = () => performance.timeOrigin + performance.now();
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 let telas = [];
 
@@ -54,7 +56,8 @@ class Tela {
     this.canvas = document.createElement('canvas');
     this.nome = Object.assign(document.createElement('span'), { className: 'nome', textContent: cam.nome });
     this.aviso = Object.assign(document.createElement('span'), { className: 'aviso', textContent: 'Conectando…' });
-    this.el.append(this.canvas, this.nome, this.aviso);
+    this.medidor = Object.assign(document.createElement('span'), { className: 'medidor' });
+    this.el.append(this.canvas, this.nome, this.aviso, this.medidor);
     this.el.onclick = () => ampliar(this.el.classList.contains('ampliada') ? null : this);
     this.ctx = this.canvas.getContext('2d', { alpha: false, desynchronized: true });
     this.receber();
@@ -89,15 +92,34 @@ class Tela {
       this.mostrarEstado();
     } else if (tipo === 0) {
       const z = d.indexOf(0), codec = new TextDecoder().decode(d.subarray(0, z));
-      await this.preparar({ codec, codedWidth: v.getUint16(z + 1), codedHeight: v.getUint16(z + 3), description: d.slice(z + 5), optimizeForLatency: true });
+      this.reordenacao = d[z + 5];
+      await this.preparar({ codec, codedWidth: v.getUint16(z + 1), codedHeight: v.getUint16(z + 3), description: d.slice(z + 6), optimizeForLatency: true });
     } else if (tipo === 1 && this.dec) {
-      const chave = d[8] === 1;
+      const chave = d[16] === 1, rtp = Number(v.getBigInt64(0)), chegada = v.getFloat64(8);
       // Decodificador acumulando quadros é atraso: pula até o próximo quadro-chave.
       if (this.dec.decodeQueueSize > 15) this.pular = true;
       if (this.pular && !chave) return;
       this.pular = false;
-      this.dec.decode(new EncodedVideoChunk({ type: chave ? 'key' : 'delta', timestamp: Number(v.getBigInt64(0)), data: d.subarray(9) }));
+      this.naFila.set(rtp, [chegada, agora()]);
+      this.dec.decode(new EncodedVideoChunk({ type: chave ? 'key' : 'delta', timestamp: rtp, data: d.subarray(17) }));
     }
+  }
+  // Atraso de cada quadro, em ms. A câmera não informa quando filmou, então só dá para medir da rede em diante:
+  // `rede` é quanto o quadro chegou depois do mais rápido desta conexão.
+  anotar(rtp) {
+    const m = this.naFila.get(rtp), t = agora();
+    for (const k of this.naFila.keys()) if (k <= rtp) this.naFila.delete(k);
+    if (!m) return;
+    const rede = m[0] - rtp / 1000;
+    this.menorRede = Math.min(this.menorRede, rede);
+    this.amostras.push({ t, rede: rede - this.menorRede, entrega: m[1] - m[0], dec: t - m[1], retidos: this.naFila.size });
+  }
+  medir() {
+    const t = agora(), a = this.amostras = (this.amostras || []).filter((x) => t - x.t < 3000);
+    if (!a.length) { this.medidor.textContent = 'sem imagem'; return; }
+    const media = (k) => Math.round(a.reduce((s, x) => s + x[k], 0) / a.length);
+    this.medidor.textContent = `atraso no programa: ${media('entrega') + media('dec')} ms (entrega ${media('entrega')}, decodificador ${media('dec')}, ${media('retidos')} quadros retidos)\n`
+      + `variação da rede: ${media('rede')} ms\n${this.canvas.width}×${this.canvas.height}, ${Math.round(a.length / 3)} quadros/s, reordenação ${this.reordenacao === 255 ? 'não lida' : this.reordenacao}`;
   }
   mostrarEstado() {
     const e = this.estado;
@@ -114,11 +136,11 @@ class Tela {
     const dec = new VideoDecoder({
       output: (q) => {
         if (this.canvas.width !== q.displayWidth || this.canvas.height !== q.displayHeight) { this.canvas.width = q.displayWidth; this.canvas.height = q.displayHeight; }
-        this.ctx.drawImage(q, 0, 0); q.close(); this.quadros++;
+        this.ctx.drawImage(q, 0, 0); this.anotar(q.timestamp); q.close(); this.quadros++;
       },
       error: () => { if (this.dec === dec) { this.dec = null; this.reiniciar = true; } },
     });
-    dec.configure(cfg); this.dec = dec; this.pular = false;
+    dec.configure(cfg); this.dec = dec; this.pular = false; this.naFila = new Map(); this.amostras = []; this.menorRede = Infinity;
     this.mostrarEstado(); // apaga um aviso de formato que já não vale
   }
 }
@@ -132,7 +154,14 @@ function ampliar(tela) {
   document.body.classList.toggle('foco', !!tela);
   window.ipc?.postMessage(tela ? 'tela-cheia' : 'janela');
 }
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && ampliada() && !$('#cadastro').open) ampliar(null); });
+function alternarMedidor() {
+  $('#medir').setAttribute('aria-pressed', document.body.classList.toggle('medindo'));
+}
+$('#medir').onclick = alternarMedidor;
+setInterval(() => { if (document.body.classList.contains('medindo')) telas.forEach((t) => t.medir()); }, 1000);
+addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() === 'm' && !$('#cadastro').open) alternarMedidor();
+ if (e.key === 'Escape' && ampliada() && !$('#cadastro').open) ampliar(null); });
 
 async function carregar() {
   const cams = await (await fetch('/api/cameras')).json();

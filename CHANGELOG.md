@@ -2,6 +2,11 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.3.0 (2026-12-31)
+
+- Novo: **Medir atraso** (ou tecla M) mostra sobre cada câmera quanto tempo o programa leva entre receber e exibir a imagem, e quantos quadros o decodificador está segurando.
+- Menos atraso em H.265: o programa avisa ao decodificador que os quadros chegam em ordem, para ele não segurar imagens à espera de outras. Só faz diferença em câmeras que declaram o contrário.
+
 ## 0.2.1 (2026-12-31)
 
 - Quando a câmera recusa o login, a mensagem mostra qual usuário foi enviado e o que ela respondeu. A senha nunca aparece.
