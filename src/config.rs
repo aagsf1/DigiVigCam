@@ -2,6 +2,7 @@
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
+use std::path::PathBuf;
 use url::Url;
 
 /// Formato do endereço RTSP, que muda conforme o fabricante do módulo da câmera.
@@ -40,6 +41,25 @@ fn porta_padrao() -> u16 {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
     pub cameras: Vec<Camera>,
+    #[serde(default)]
+    pub gravacao: Gravacao,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Gravacao {
+    /// Ausente: a pasta padrão, em Vídeos.
+    pub pasta: Option<PathBuf>,
+    /// Espaço para todas as gravações contínuas juntas, em GB.
+    pub limite_gb: u32,
+    /// Câmeras que gravam o tempo todo.
+    pub continuas: Vec<u32>,
+}
+
+impl Default for Gravacao {
+    fn default() -> Self {
+        Self { pasta: None, limite_gb: 50, continuas: vec![] }
+    }
 }
 
 impl Config {
@@ -49,6 +69,12 @@ impl Config {
             if self.cameras[..i].iter().any(|o| o.id == c.id) {
                 return Err(format!("{}: identificador repetido", c.nome));
             }
+        }
+        if !(1..=100_000).contains(&self.gravacao.limite_gb) {
+            return Err("Informe um limite de gravação a partir de 1 GB.".into());
+        }
+        if self.gravacao.pasta.as_ref().is_some_and(|p| !p.is_absolute()) {
+            return Err("Informe a pasta das gravações com o caminho completo (ex.: D:\\Gravações).".into());
         }
         Ok(())
     }

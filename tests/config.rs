@@ -21,5 +21,5 @@ fn so_aceita_rede_local_e_ids_unicos() {
     assert!(cam(Familia::Uniview, "192.168.1.50").validar().is_ok());
     assert!(cam(Familia::Uniview, "8.8.8.8").validar().is_err());
     let c = cam(Familia::Uniview, "192.168.1.50");
-    assert!(Config { cameras: vec![c.clone(), c] }.validar().is_err());
+    assert!(Config { cameras: vec![c.clone(), c], ..Default::default() }.validar().is_err());
 }

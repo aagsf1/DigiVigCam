@@ -1,12 +1,14 @@
 //! Ponte entre a tela (HTML) e o programa. A tela faz pedidos no formato HTTP, mas nada passa pela
 //! rede: no Windows, o WebView2 os entrega direto ao programa por um protocolo próprio.
-use crate::config::{Camera, Config, Fluxo};
+use crate::config::{Camera, Config, Fluxo, Gravacao};
+use crate::gravacao::{livre, ocupado, Disco, Gravador, Quero};
 use crate::onvif::Movimento;
 use crate::ptz::Ptz;
 use crate::video::{manter, Fila};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::runtime::Handle;
@@ -28,6 +30,7 @@ struct Canal {
     fluxo: Fluxo,
     tarefa: Option<JoinHandle<()>>,
     ptz: Option<Arc<Ptz>>,
+    gravador: Option<Arc<Gravador>>,
 }
 
 impl Drop for Canal {
@@ -49,6 +52,8 @@ pub struct Central {
     interno: Mutex<Interno>,
     cofre: Box<dyn Cofre>,
     gravar: Gravar,
+    pasta_padrao: PathBuf,
+    disco: Arc<Disco>,
     rt: Handle,
 }
 
@@ -77,9 +82,9 @@ struct Salvar {
 }
 
 impl Central {
-    pub fn nova(cfg: Config, cofre: Box<dyn Cofre>, gravar: Gravar, rt: Handle) -> Arc<Self> {
+    pub fn nova(cfg: Config, cofre: Box<dyn Cofre>, gravar: Gravar, pasta_padrao: PathBuf, rt: Handle) -> Arc<Self> {
         let senhas = cfg.cameras.iter().filter_map(|c| Some((c.id, cofre.ler(c.id)?))).collect();
-        let c = Arc::new(Self { interno: Mutex::new(Interno { cfg, senhas, canais: HashMap::new() }), cofre, gravar, rt });
+        let c = Arc::new(Self { interno: Mutex::new(Interno { cfg, senhas, canais: HashMap::new() }), cofre, gravar, pasta_padrao, disco: Arc::default(), rt });
         let cams = c.trava().cfg.cameras.clone();
         for cam in cams {
             c.ligar(&mut c.trava(), &cam, Fluxo::Secundario, true);
@@ -97,7 +102,17 @@ impl Central {
         // Trocar só o vídeo não refaz a consulta de movimento.
         let ptz = anterior.as_ref().filter(|_| !login_novo).and_then(|c| c.ptz.clone());
         let ptz = ptz.or_else(|| Some(Arc::new(Ptz::novo(cam.clone(), i.senhas.get(&cam.id)?.clone()))));
-        let fila = anterior.map(|c| c.fila.clone()).unwrap_or_default();
+        let fila = anterior.as_ref().map(|c| c.fila.clone()).unwrap_or_default();
+        // Trocar o vídeo da tela não interrompe a gravação; um cadastro novo a reinicia.
+        let gravador = anterior.and_then(|c| c.gravador.clone());
+        let gravador = if login_novo {
+            fila.marcar_login(false);
+            let quero = Quero { manual: gravador.is_some_and(|g| g.manual()), ..self.quero(&i.cfg, cam.id) };
+            let senha = i.senhas.get(&cam.id).cloned();
+            senha.map(|s| Arc::new(Gravador::novo(&self.rt, cam.clone(), s, fila.clone(), self.disco.clone(), quero)))
+        } else {
+            gravador
+        };
         let tarefa = match i.senhas.get(&cam.id).cloned() {
             Some(senha) => Some(self.rt.spawn(manter(cam.clone(), fluxo, senha, fila.clone()))),
             None => {
@@ -105,7 +120,82 @@ impl Central {
                 None
             }
         };
-        i.canais.insert(cam.id, Canal { fila, fluxo, tarefa, ptz });
+        i.canais.insert(cam.id, Canal { fila, fluxo, tarefa, ptz, gravador });
+    }
+
+    pub fn pasta(&self) -> PathBuf {
+        self.pasta_de(&self.trava().cfg)
+    }
+
+    fn pasta_de(&self, cfg: &Config) -> PathBuf {
+        cfg.gravacao.pasta.clone().unwrap_or_else(|| self.pasta_padrao.clone())
+    }
+
+    fn quero(&self, cfg: &Config, id: u32) -> Quero {
+        let g = &cfg.gravacao;
+        Quero { manual: false, continua: g.continuas.contains(&id), pasta: self.pasta_de(cfg), limite: u64::from(g.limite_gb) << 30 }
+    }
+
+    pub fn gravando(&self) -> bool {
+        self.disco.gravando()
+    }
+
+    /// Ao fechar o programa: encerra tudo e espera um pouco os arquivos serem concluídos.
+    pub fn encerrar(&self) {
+        self.trava().canais.clear();
+        for _ in 0..30 {
+            if !self.gravando() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn ajustes(&self) -> Resposta {
+        let (g, pasta) = {
+            let i = self.trava();
+            (i.cfg.gravacao.clone(), self.pasta_de(&i.cfg))
+        };
+        let gb = |n: u64| n as f64 / f64::from(1 << 30);
+        // A pasta pode ainda não existir: pergunta pelo disco dela.
+        let disco = pasta.ancestors().find_map(livre).map(gb);
+        Resposta::json(json!({ "pasta": pasta, "limiteGb": g.limite_gb, "continuas": g.continuas, "ocupadoGb": gb(ocupado(&pasta)), "livreGb": disco }))
+    }
+
+    fn salvar_ajustes(&self, corpo: &[u8]) -> Result<(), String> {
+        let mut nova: Gravacao = serde_json::from_slice(corpo).map_err(|_| "Confira a pasta e o limite das gravações.")?;
+        nova.pasta = nova.pasta.filter(|p| !p.as_os_str().is_empty() && *p != self.pasta_padrao);
+        let mut i = self.trava();
+        let mut cfg = i.cfg.clone();
+        nova.continuas.retain(|id| cfg.cameras.iter().any(|c| c.id == *id));
+        cfg.gravacao = nova;
+        cfg.validar()?;
+        if cfg.gravacao != i.cfg.gravacao {
+            std::fs::create_dir_all(self.pasta_de(&cfg)).map_err(|e| format!("Não foi possível usar a pasta das gravações: {e}"))?;
+            (self.gravar)(&cfg)?;
+        }
+        i.cfg = cfg;
+        for (id, c) in &i.canais {
+            if let Some(g) = &c.gravador {
+                let novo = self.quero(&i.cfg, *id);
+                g.mudar(|q| *q = Quero { manual: q.manual, ..novo });
+            }
+        }
+        Ok(())
+    }
+
+    fn estado_gravacao(&self) -> Resposta {
+        let i = self.trava();
+        let v: serde_json::Map<_, _> = i
+            .canais
+            .iter()
+            .filter_map(|(id, c)| {
+                let g = c.gravador.as_ref()?;
+                let e = g.estado();
+                Some((id.to_string(), json!({ "pedida": g.manual(), "manual": e.manual, "continua": e.continua, "erro": e.erro })))
+            })
+            .collect();
+        Resposta::json(v.into())
     }
 
     fn listar(&self) -> Resposta {
@@ -126,9 +216,10 @@ impl Central {
     fn salvar(&self, corpo: &[u8]) -> Result<(), String> {
         // O texto do erro do serde poderia repetir o que foi digitado; por isso não é repassado.
         let novas: Vec<Salvar> = serde_json::from_slice(corpo).map_err(|_| "Confira os campos, principalmente o IP.")?;
-        let cfg = Config { cameras: novas.iter().map(|n| n.camera.clone()).collect() };
-        cfg.validar()?;
         let mut i = self.trava();
+        let mut cfg = Config { cameras: novas.iter().map(|n| n.camera.clone()).collect(), gravacao: i.cfg.gravacao.clone() };
+        cfg.gravacao.continuas.retain(|id| cfg.cameras.iter().any(|c| c.id == *id));
+        cfg.validar()?;
         (self.gravar)(&cfg)?;
         let antigas = std::mem::replace(&mut i.cfg, cfg).cameras;
         for a in &antigas {
@@ -183,6 +274,18 @@ impl Central {
                     Ok(id) if self.trocar_fluxo(id, fluxo) => ok(),
                     _ => Resposta::erro(404, "Câmera não encontrada."),
                 }
+            }
+            ("GET", ["api", "gravacao"]) => self.estado_gravacao(),
+            ("GET", ["api", "gravacao", "ajustes"]) => self.ajustes(),
+            ("POST", ["api", "gravacao", "ajustes"]) => match self.salvar_ajustes(corpo) {
+                Ok(()) => ok(),
+                Err(e) => Resposta::erro(400, &e),
+            },
+            ("POST", ["api", "gravacao", id, acao @ ("iniciar" | "parar")]) => {
+                let g = id.parse().ok().and_then(|id: u32| self.trava().canais.get(&id).and_then(|c| c.gravador.clone()));
+                let Some(g) = g else { return Resposta::erro(404, "Câmera não encontrada ou sem senha.") };
+                g.mudar(|q| q.manual = *acao == "iniciar");
+                ok()
             }
             ("GET" | "POST", ["api", "ptz", id, resto @ ..]) => {
                 let ptz = id.parse().ok().and_then(|id: u32| self.trava().canais.get(&id).and_then(|c| c.ptz.clone()));

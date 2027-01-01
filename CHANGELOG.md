@@ -2,6 +2,13 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.6.0 (2027-01-01)
+
+- Novo: **gravação**. Cada câmera tem um botão **Gravar** (tecla G em tela cheia), e em **Câmeras** dá para marcar as que gravam continuamente enquanto o programa estiver aberto.
+- As gravações contínuas são divididas em arquivos de 10 minutos e respeitam um limite de espaço (50 GB de início): ao atingi-lo, as mais antigas são apagadas. As feitas pelo botão nunca são apagadas pelo programa.
+- Os arquivos são MP4 com o vídeo principal, sem perda de qualidade e ainda sem som. Se o programa ou o computador cair, o que já foi gravado continua legível.
+- Com menos de 2 GB livres no disco, a gravação para e avisa. Enquanto grava, o programa impede a suspensão automática do computador.
+
 ## 0.5.0 (2027-01-01)
 
 - Novo: **controle de movimento (PTZ)** com a câmera em tela cheia. Segure os botões na tela ou as setas do teclado para mover, e + ou − para o zoom; ao soltar, a câmera para. Se a tela deixar de responder, o programa manda parar em 1 segundo.

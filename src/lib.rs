@@ -1,6 +1,8 @@
 //! Lógica do DigiVigCam que não depende do Windows: cadastro, vídeo e ponte com a tela.
 pub mod config;
 pub mod dvrip;
+pub mod gravacao;
+pub mod mp4;
 pub mod onvif;
 pub mod ponte;
 pub mod ptz;

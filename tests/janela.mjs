@@ -51,6 +51,10 @@ try {
     conferir('tela cheia', await ev('innerWidth>=screen.width&&innerHeight>=screen.height'));
     await ev("dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))"); await espera(1000);
     conferir('volta à janela', await ev('innerHeight<screen.height'), await ev("innerWidth+'x'+innerHeight+' de '+screen.width+'x'+screen.height"));
+    const g = JSON.parse(await ev("fetch('/api/gravacao/ajustes').then(r=>r.text())"));
+    conferir('pasta e espaço das gravações', g.pasta.endsWith('\\DigiVigCam') && g.livreGb > 0, `${g.livreGb?.toFixed(1)} GB livres`);
+    conferir('gravação contínua salva', (await ev("fetch('/api/gravacao/ajustes',{method:'POST',body:JSON.stringify({pasta:'',limiteGb:5,continuas:[telas[0].cam.id]})}).then(r=>r.status)")) === 200
+      && /"limiteGb": 5/.test(readFileSync(join(process.env.APPDATA, 'DigiVigCam', 'config.json'), 'utf8')));
     await ev("fetch('/api/cameras',{method:'POST',body:'[]'}).then(r=>r.status)");
     ws.close();
   }

@@ -11,11 +11,14 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
 use tao::window::{Fullscreen, Icon, WindowBuilder};
 use windows::core::{w, HSTRING};
-use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+use windows::Win32::System::Power::{SetThreadExecutionState, ES_SYSTEM_REQUIRED};
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK, SW_SHOWNORMAL};
 use wry::{http, WebContext, WebViewBuilder};
 
 enum Ev {
     TelaCheia(bool),
+    AbrirGravacoes,
 }
 
 fn pasta(base: Option<PathBuf>) -> PathBuf {
@@ -54,7 +57,18 @@ fn gravar_config(c: &Config) -> Result<(), String> {
 
 fn iniciar() -> Result<(), String> {
     let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-    let central = Central::nova(ler_config(), Box::new(cofre::CofreWindows), Box::new(gravar_config), rt.handle().clone());
+    let central = Central::nova(ler_config(), Box::new(cofre::CofreWindows), Box::new(gravar_config), pasta(dirs::video_dir()), rt.handle().clone());
+
+    // Gravando, o computador não entra em suspensão sozinho; a tela pode apagar normalmente.
+    let vigia = central.clone();
+    std::thread::spawn(move || loop {
+        if vigia.gravando() {
+            // SAFETY: sem ponteiros; só reinicia a contagem de inatividade do Windows.
+            unsafe { SetThreadExecutionState(ES_SYSTEM_REQUIRED) };
+        }
+        std::thread::sleep(std::time::Duration::from_secs(30));
+    });
+    let dono = central.clone();
 
     let eventos = EventLoopBuilder::<Ev>::with_user_event().build();
     let proxy = eventos.create_proxy();
@@ -90,6 +104,7 @@ fn iniciar() -> Result<(), String> {
         .with_ipc_handler(move |pedido| {
             let _ = match pedido.body().as_str() {
                 "tela-cheia" => proxy.send_event(Ev::TelaCheia(true)),
+                "gravacoes" => proxy.send_event(Ev::AbrirGravacoes),
                 "janela" => proxy.send_event(Ev::TelaCheia(false)),
                 _ => Ok(()),
             };
@@ -105,7 +120,17 @@ fn iniciar() -> Result<(), String> {
         let _ = (&webview, &rt);
         *fluxo = ControlFlow::Wait;
         match ev {
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *fluxo = ControlFlow::Exit,
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                janela.set_visible(false);
+                dono.encerrar();
+                *fluxo = ControlFlow::Exit;
+            }
+            Event::UserEvent(Ev::AbrirGravacoes) => {
+                let pasta = dono.pasta();
+                let _ = std::fs::create_dir_all(&pasta);
+                // SAFETY: textos válidos durante a chamada.
+                unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(pasta.as_path()), None, None, SW_SHOWNORMAL) };
+            }
             Event::UserEvent(Ev::TelaCheia(sim)) => {
                 janela.set_fullscreen(sim.then_some(Fullscreen::Borderless(None)));
             }

@@ -5,6 +5,7 @@ use futures_util::StreamExt;
 use retina::client::{Credentials, Demuxed, InitialTimestampPolicy, PlayOptions, Session, SessionOptions, SetupOptions, Transport};
 use retina::codec::{CodecItem, FrameFormat, ParametersRef, VideoFrame, VideoParameters};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
@@ -40,6 +41,7 @@ struct Interno {
 pub struct Fila {
     interno: Mutex<Interno>,
     aviso: Notify,
+    aceito: AtomicBool,
 }
 
 impl Fila {
@@ -55,6 +57,15 @@ impl Fila {
             i.estado = Some(mensagem(TIPO_ESTADO, corpo.as_bytes()));
             i.estado_novo = true;
         });
+    }
+
+    /// A câmera já mandou vídeo com o usuário e a senha atuais.
+    pub fn login_aceito(&self) -> bool {
+        self.aceito.load(Ordering::Relaxed)
+    }
+
+    pub fn marcar_login(&self, aceito: bool) {
+        self.aceito.store(aceito, Ordering::Relaxed);
     }
 
     /// Largura dividida por altura da imagem real, tirada do vídeo principal.
@@ -289,6 +300,7 @@ async fn conectar(cam: &Camera, fluxo: Fluxo, senha: &str, fila: &Arc<Fila>) -> 
                 prazo = tokio::time::Instant::now() + LIMITE_SEM_VIDEO;
                 if tem_formato && !recebeu {
                     recebeu = true;
+                    fila.marcar_login(true);
                     fila.estado("ao-vivo", "");
                     if fluxo == Fluxo::Secundario {
                         tokio::spawn(consultar_proporcao(cam.clone(), senha.to_string(), fila.clone()));

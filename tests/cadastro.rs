@@ -36,7 +36,7 @@ async fn cofre_lido_so_ao_abrir() {
             *s.lock().unwrap() = c.clone();
             Ok(())
         };
-        Central::nova(cfg, Box::new(cofre.clone()), Box::new(gravar), tokio::runtime::Handle::current())
+        Central::nova(cfg, Box::new(cofre.clone()), Box::new(gravar), std::env::temp_dir(), tokio::runtime::Handle::current())
     };
     let c = abrir(Config::default());
     assert_eq!(c.atender("POST", "/api/cameras", lista(&[1, 2, 3], "segredo").as_bytes()).await.codigo, 200);

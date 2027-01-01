@@ -16,7 +16,7 @@ impl Cofre for Memoria {
 async fn main() -> std::io::Result<()> {
     let cfg: Config = std::env::args().nth(1).map(|a| serde_json::from_slice(&std::fs::read(a).unwrap()).unwrap()).unwrap_or_default();
     let senhas = std::env::var("SENHA_TESTE").map(|s| cfg.cameras.iter().map(|c| (c.id, s.clone())).collect()).unwrap_or_default();
-    let c = Central::nova(cfg, Box::new(Memoria(Mutex::new(senhas))), Box::new(|_| Ok(())), tokio::runtime::Handle::current());
+    let c = Central::nova(cfg, Box::new(Memoria(Mutex::new(senhas))), Box::new(|_| Ok(())), std::env::temp_dir().join("digivigcam-gravacoes"), tokio::runtime::Handle::current());
     let l = tokio::net::TcpListener::bind("127.0.0.1:8123").await?;
     println!("http://127.0.0.1:8123/");
     loop {

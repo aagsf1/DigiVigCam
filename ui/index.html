@@ -20,7 +20,12 @@
   .cam canvas { position:absolute; inset:0; margin:auto; width:min(100cqw, 100cqh * var(--prop, 1.7778)); aspect-ratio:var(--prop, 1.7778); object-fit:fill }
   .cam .nome { position:absolute; left:8px; bottom:8px; padding:2px 8px; border-radius:4px; background:#000b; font-size:13px }
   .cam .ampliar { position:absolute; right:8px; top:8px; width:34px; height:34px; padding:7px; border-radius:6px; background:#000a; opacity:.75 }
-  .cam:hover .ampliar, .cam:focus-visible .ampliar { opacity:1; background:#000d; color:var(--destaque) }
+  .cam .toque { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:6px; background:none } .cam .toque:focus-visible { outline-offset:-3px } .cam:hover { border-color:var(--destaque) }
+  .cam .gravar { position:absolute; left:8px; top:8px; display:flex; align-items:center; gap:7px; height:34px; padding:0 10px; border:0; background:#000a; font-size:13px; opacity:.75 } .cam .gravar::before { content:''; width:12px; height:12px; border-radius:50%; background:#e5534b }
+  .cam .gravar:hover, .cam .gravar:focus-visible, .cam .gravar[aria-pressed=true] { opacity:1; color:var(--texto) } .cam .gravar[aria-pressed=true]::before { border-radius:2px }
+  .cam .continua { position:absolute; right:50px; top:8px; height:34px; display:flex; align-items:center; gap:6px; padding:0 10px; border-radius:6px; background:#000a; font-size:13px } .cam .continua::before { content:''; width:8px; height:8px; border-radius:50%; background:#e5534b } .cam [hidden] { display:none !important }
+  .cam .falha { position:absolute; left:8px; top:48px; max-width:70%; padding:4px 10px; border-radius:6px; background:#000c; color:var(--alerta); font-size:13px }
+  .cam:hover .ampliar, .cam .toque:focus-visible ~ .ampliar { opacity:1; background:#000d; color:var(--destaque) }
   .cam .ampliar svg { width:100%; height:100%; display:block; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
   .cam .ampliar .sair, .ampliada .ampliar .entrar { display:none } .ampliada .ampliar .sair { display:block }
   .cam .medidor { display:none; position:absolute; right:8px; bottom:8px; padding:6px 10px; border-radius:4px; background:#000c; font-size:13px; text-align:left; white-space:pre-line } body.medindo .medidor { display:block }
@@ -37,12 +42,13 @@
   label { display:grid; gap:4px; font-size:13px; color:var(--fraco) }
   input,select { font:inherit; color:var(--texto); background:var(--peca); border:1px solid var(--borda); border-radius:6px; padding:6px 8px; width:100% }
   textarea { width:100%; font:13px/1.5 Consolas,monospace; color:var(--texto); background:var(--peca); border:1px solid var(--borda); border-radius:6px; padding:10px; margin-bottom:12px; resize:vertical }
+  #gravacao { border-top:1px solid var(--borda); padding-top:12px } #gravacao h3 { font-size:15px; margin:0 0 8px } #gravacao .campos { display:grid; grid-template-columns:2fr 1fr; gap:10px; align-items:end } #g-uso { font-size:13px; color:var(--fraco); margin:8px 0 }
   .ver { display:flex; align-items:center; gap:8px; padding-bottom:8px } .ver input { width:auto }
   .acoes { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap } #erro { color:var(--alerta); min-height:1.5em; margin:4px 0 8px }
 </style>
 </head>
 <body>
-<header><h1>DigiVigCam</h1><div class="acoes"><button id="medir" aria-pressed="false" title="Tecla M">Medir atraso</button><button id="testar">Testar transmissão</button><button id="abrir">Câmeras</button></div></header>
+<header><h1>DigiVigCam</h1><div class="acoes"><button id="medir" aria-pressed="false" title="Tecla M">Medir atraso</button><button id="testar">Testar transmissão</button><button id="pasta">Abrir gravações</button><button id="abrir">Câmeras</button></div></header>
 <main id="mosaico"></main>
 <section id="ptz" aria-label="Movimento da câmera">
   <div id="direcoes">
@@ -67,7 +73,8 @@
 </dialog>
 <dialog id="cadastro" aria-labelledby="titulo">
   <h2 id="titulo">Câmeras <small>DigiVigCam {{VERSAO}}</small></h2>
-  <form id="form"><div id="lista"></div><p id="erro" role="alert"></p>
+  <form id="form"><div id="lista"></div>
+    <section id="gravacao"><h3>Gravações</h3><div class="campos"><label>Pasta<input id="g-pasta"></label><label>Limite das gravações contínuas, em GB<input id="g-limite" type="number" min="1" max="100000" step="1" required></label></div><p id="g-uso"></p></section><p id="erro" role="alert"></p>
     <div class="acoes"><button type="button" id="nova">Adicionar câmera</button><button type="button" id="cancelar">Cancelar</button><button class="principal">Salvar</button></div>
   </form>
 </dialog>
@@ -81,9 +88,15 @@ let telas = [];
 class Tela {
   constructor(cam) {
     this.cam = cam; this.viva = true; this.quadros = 0;
-    this.el = document.createElement('button');
+    this.el = document.createElement('div');
     this.el.className = 'cam'; this.el.dataset.id = cam.id;
-    this.el.setAttribute('aria-label', cam.nome + ': ampliar ou voltar ao mosaico');
+    this.toque = Object.assign(document.createElement('button'), { type: 'button', className: 'toque' });
+    this.toque.setAttribute('aria-label', cam.nome + ': ampliar ou voltar ao mosaico');
+    this.gravar = Object.assign(document.createElement('button'), { type: 'button', className: 'gravar', textContent: 'Gravar' });
+    this.gravar.onclick = (e) => { e.stopPropagation(); alternarGravacao(this); };
+    this.continua = Object.assign(document.createElement('span'), { className: 'continua', textContent: 'Contínua', title: 'Gravação contínua em andamento', hidden: true });
+    this.falha = Object.assign(document.createElement('span'), { className: 'falha', hidden: true });
+    this.mostrarGravacao({});
     this.canvas = document.createElement('canvas');
     this.nome = Object.assign(document.createElement('span'), { className: 'nome', textContent: cam.nome });
     this.aviso = Object.assign(document.createElement('span'), { className: 'aviso', textContent: 'Conectando…' });
@@ -91,13 +104,23 @@ class Tela {
     // Só o desenho: clicar em qualquer ponto da imagem faz o mesmo.
     const icone = Object.assign(document.createElement('span'), { className: 'ampliar' });
     icone.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="entrar" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="sair" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>';
-    this.el.title = 'Tela cheia';
-    this.el.append(this.canvas, this.nome, this.aviso, this.medidor, icone);
+    this.toque.title = 'Tela cheia';
+    this.el.append(this.canvas, this.nome, this.aviso, this.medidor, this.toque, icone, this.gravar, this.continua, this.falha);
     this.el.onclick = () => ampliar(this.el.classList.contains('ampliada') ? null : this);
     this.ctx = this.canvas.getContext('2d', { alpha: false, desynchronized: true });
     this.receber();
   }
   avisar(texto, problema) { this.aviso.textContent = texto; this.aviso.classList.toggle('problema', !!problema); }
+  mostrarGravacao(g) {
+    this.pedida = !!g.pedida;
+    const s = g.manual ? Math.max(0, Math.floor((Date.now() - g.manual) / 1000)) : 0;
+    const tempo = [s / 3600, s / 60 % 60, s % 60].map((n) => String(Math.floor(n)).padStart(2, '0')).join(':');
+    this.gravar.textContent = g.manual ? `Parar ${tempo}` : g.pedida ? 'Iniciando…' : 'Gravar';
+    this.gravar.setAttribute('aria-pressed', this.pedida);
+    this.gravar.title = this.pedida ? 'Parar a gravação (tecla G em tela cheia)' : 'Gravar esta câmera (tecla G em tela cheia)';
+    this.continua.hidden = !g.continua;
+    this.falha.hidden = !g.erro; this.falha.textContent = g.erro || '';
+  }
   fechar() { this.viva = false; this.soltar(); this.el.remove(); }
   soltar() { if (this.dec && this.dec.state !== 'closed') this.dec.close(); this.dec = null; }
 
@@ -193,12 +216,24 @@ const ampliada = () => telas.find((t) => t.el.classList.contains('ampliada'));
 function ampliar(tela) {
   soltarPtz();
   const antes = ampliada();
-  if (antes) { antes.el.classList.remove('ampliada'); antes.el.title = 'Tela cheia'; post(`/api/fluxo/${antes.cam.id}/secundario`); }
-  if (tela) { tela.el.classList.add('ampliada'); tela.el.title = 'Voltar ao mosaico (Esc)'; post(`/api/fluxo/${tela.cam.id}/principal`); }
+  if (antes) { antes.el.classList.remove('ampliada'); antes.toque.title = 'Tela cheia'; post(`/api/fluxo/${antes.cam.id}/secundario`); }
+  if (tela) { tela.el.classList.add('ampliada'); tela.toque.title = 'Voltar ao mosaico (Esc)'; post(`/api/fluxo/${tela.cam.id}/principal`); }
   document.body.classList.toggle('foco', !!tela);
   mostrarPtz(tela);
   window.ipc?.postMessage(tela ? 'tela-cheia' : 'janela');
 }
+async function atualizarGravacao() {
+  try {
+    const g = await (await fetch('/api/gravacao')).json();
+    telas.forEach((t) => t.mostrarGravacao(g[t.cam.id] || {}));
+  } catch {}
+}
+async function alternarGravacao(tela) {
+  const r = await post(`/api/gravacao/${tela.cam.id}/${tela.pedida ? 'parar' : 'iniciar'}`);
+  if (r.ok) atualizarGravacao(); else { tela.falha.hidden = false; tela.falha.textContent = (await r.json()).erro; }
+}
+setInterval(() => { if (telas.length) atualizarGravacao(); }, 1000);
+$('#pasta').onclick = () => window.ipc?.postMessage('gravacoes');
 // Movimento da câmera. Enquanto o botão está apertado, a tela confirma a cada 300 ms; se ela sumir, o programa para a câmera.
 const ritmos = [['lenta', 20], ['média', 50], ['rápida', 100]];
 let ritmo = 0, andando = null, envio = Promise.resolve();
@@ -276,7 +311,8 @@ $('#copiar').onclick = () => { $('#resultado').select(); document.execCommand('c
 $('#fechar-teste').onclick = () => $('#teste').close();
 addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'm' && !document.querySelector('dialog[open]')) alternarMedidor();
- if (e.key === 'Escape' && ampliada() && !$('#cadastro').open) ampliar(null); });
+  if (e.key.toLowerCase() === 'g' && !e.repeat && ampliada()) alternarGravacao(ampliada());
+  if (e.key === 'Escape' && ampliada() && !$('#cadastro').open) ampliar(null); });
 
 async function carregar() {
   const cams = await (await fetch('/api/cameras')).json();
@@ -293,18 +329,23 @@ function linha(c) {
   const f = document.createElement('fieldset'); f.dataset.id = c.id;
   f.innerHTML = `<label>Nome<input name="nome" required maxlength="40"></label><label>IP na rede da casa<input name="ip" required placeholder="192.168.1.50"></label>
     <label>Tipo<select name="familia"><option value="uniview">Guard Home</option><option value="xiongmai">VMS (Xiongmai)</option></select></label>
-    <label>Usuário<input name="usuario" required autocomplete="off"></label><label>Senha<input name="senha" type="password" autocomplete="new-password"></label><label class="ver"><input type="checkbox">Mostrar senha</label><button type="button">Remover</button>`;
+    <label>Usuário<input name="usuario" required autocomplete="off"></label><label>Senha<input name="senha" type="password" autocomplete="new-password"></label><label class="ver"><input type="checkbox" class="mostrar">Mostrar senha</label><label class="ver"><input type="checkbox" class="sempre">Gravar continuamente</label><button type="button">Remover</button>`;
   for (const k of ['nome', 'ip', 'familia', 'usuario']) if (c[k]) $(`[name=${k}]`, f).value = c[k];
   f.dataset.porta = c.porta || 554;
   if (c.temSenha) $('[name=senha]', f).placeholder = 'já guardada';
-  $('[type=checkbox]', f).onchange = (e) => { $('[name=senha]', f).type = e.target.checked ? 'text' : 'password'; };
+  $('.mostrar', f).onchange = (e) => { $('[name=senha]', f).type = e.target.checked ? 'text' : 'password'; };
   $('button', f).onclick = () => f.remove();
   return f;
 }
 const proximoId = () => Math.max(0, ...telas.map((t) => t.cam.id), ...[...document.querySelectorAll('fieldset')].map((f) => +f.dataset.id)) + 1;
 $('#abrir').onclick = async () => {
   const cams = await (await fetch('/api/cameras')).json();
+  const g = await (await fetch('/api/gravacao/ajustes')).json();
   $('#lista').replaceChildren(...cams.map(linha)); $('#erro').textContent = '';
+  for (const f of document.querySelectorAll('fieldset')) $('.sempre', f).checked = g.continuas.includes(+f.dataset.id);
+  $('#g-pasta').value = g.pasta; $('#g-limite').value = g.limiteGb;
+  const gb = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB';
+  $('#g-uso').textContent = `As contínuas ocupam ${gb(g.ocupadoGb)}${g.livreGb == null ? '' : `; há ${gb(g.livreGb)} livres no disco`}. Ao atingir o limite, as contínuas mais antigas são apagadas. As feitas pelo botão Gravar nunca são.`;
   if (!cams.length) $('#nova').click();
   $('#cadastro').showModal();
 };
@@ -318,7 +359,9 @@ $('#form').onsubmit = async (e) => {
     for (const i of f.querySelectorAll('[name]')) o[i.name] = i.name === 'senha' ? i.value : i.value.trim();
     return o;
   });
-  const r = await post('/api/cameras', dados);
+  const ajustes = { pasta: $('#g-pasta').value.trim(), limiteGb: +$('#g-limite').value, continuas: [...document.querySelectorAll('fieldset')].filter((f) => $('.sempre', f).checked).map((f) => +f.dataset.id) };
+  let r = await post('/api/cameras', dados);
+  if (r.ok) r = await post('/api/gravacao/ajustes', ajustes);
   if (!r.ok) { $('#erro').textContent = (await r.json()).erro; return; }
   $('#cadastro').close(); carregar();
 };
