@@ -5,6 +5,7 @@ A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma re
 ## 0.8.0 (2027-01-01)
 
 - Novo: fechar a janela no X deixa o programa rodando na **bandeja do sistema**, perto do relógio, e as gravações continuam. Duplo clique no ícone reabre a janela; botão direito → **Sair** encerra de fato. Com a janela oculta, o vídeo ao vivo para, para poupar o computador e a rede.
+- Novo: opção **Iniciar com o Windows**, no menu do ícone da bandeja. Vem desligada; ligada, o programa abre direto na bandeja ao entrar no Windows. Desinstalar remove a opção.
 - Abrir o programa quando ele já está rodando mostra a janela existente, em vez de iniciar outro.
 
 ## 0.7.2 (2027-01-01)

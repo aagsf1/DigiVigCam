@@ -105,4 +105,6 @@ manter:
   Delete "$SMPROGRAMS\${NOME}.lnk"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NOME}"
   DeleteRegKey HKCU "Software\${NOME}"
+  ; Criado só se a pessoa ligou "Iniciar com o Windows".
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${NOME}"
 SectionEnd

@@ -1,7 +1,7 @@
 //! Ícone perto do relógio, e a garantia de que só um DigiVigCam roda por vez.
-use super::Ev;
+use super::{inicio, Ev};
 use tao::event_loop::EventLoopProxy;
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, LPARAM, WPARAM};
@@ -18,12 +18,14 @@ pub fn mensagem(nome: &str) -> u32 {
     unsafe { RegisterWindowMessageW(&HSTRING::from(nome)) }
 }
 
-pub fn criar(proxy: &EventLoopProxy<Ev>) -> Option<TrayIcon> {
+/// O ícone e o item "Iniciar com o Windows".
+pub fn criar(proxy: &EventLoopProxy<Ev>) -> Option<(TrayIcon, CheckMenuItem)> {
     let p = proxy.clone();
     MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
         let _ = match e.id.0.as_str() {
             "abrir" => p.send_event(Ev::Mostrar),
             "gravacoes" => p.send_event(Ev::AbrirGravacoes),
+            "iniciar" => p.send_event(Ev::IniciarComWindows),
             "sair" => p.send_event(Ev::Sair),
             _ => Ok(()),
         };
@@ -34,16 +36,19 @@ pub fn criar(proxy: &EventLoopProxy<Ev>) -> Option<TrayIcon> {
             let _ = p.send_event(Ev::Mostrar);
         }
     }));
+    let iniciar = CheckMenuItem::with_id("iniciar", "Iniciar com o Windows", true, inicio::ativo(), None);
     let menu = Menu::new();
     menu.append_items(&[
         &MenuItem::with_id("abrir", "Abrir o DigiVigCam", true, None),
         &MenuItem::with_id("gravacoes", "Abrir gravações", true, None),
         &PredefinedMenuItem::separator(),
+        &iniciar,
         &MenuItem::with_id("sair", "Sair", true, None),
     ])
     .ok()?;
     let icone = Icon::from_resource(1, None).ok()?;
-    TrayIconBuilder::new().with_tooltip("DigiVigCam").with_menu(Box::new(menu)).with_icon(icone).build().ok()
+    let icone = TrayIconBuilder::new().with_tooltip("DigiVigCam").with_menu(Box::new(menu)).with_icon(icone).build().ok()?;
+    Some((icone, iniciar))
 }
 
 pub fn unica() -> bool {

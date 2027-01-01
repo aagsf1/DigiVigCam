@@ -146,17 +146,26 @@ impl Central {
         fila.login_aceito() || !gravador.is_some_and(Gravador::pedida)
     }
 
+    /// Com a janela oculta, para o vídeo da tela que já não é necessário.
+    pub fn poupar(&self) {
+        let mut i = self.trava();
+        if i.pausado {
+            for c in i.canais.values_mut().filter(|c| Self::dispensavel(&c.fila, c.gravador.as_deref())) {
+                if let Some(t) = c.tarefa.take() {
+                    t.abort();
+                }
+            }
+        }
+    }
+
     pub fn pausar(&self, pausado: bool) {
         let mut i = self.trava();
         if std::mem::replace(&mut i.pausado, pausado) == pausado {
             return;
         }
         if pausado {
-            for c in i.canais.values_mut().filter(|c| Self::dispensavel(&c.fila, c.gravador.as_deref())) {
-                if let Some(t) = c.tarefa.take() {
-                    t.abort();
-                }
-            }
+            drop(i);
+            self.poupar();
         } else {
             for cam in i.cfg.cameras.clone() {
                 if let Some(fluxo) = i.canais.get(&cam.id).filter(|c| c.tarefa.is_none()).map(|c| c.fluxo) {

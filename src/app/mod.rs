@@ -1,6 +1,7 @@
 //! Aplicativo do Windows: uma janela com a tela em HTML dentro do WebView2.
 mod bandeja;
 mod cofre;
+mod inicio;
 
 use digivigcam::config::Config;
 use digivigcam::ponte::{Central, Cofre};
@@ -25,6 +26,7 @@ enum Ev {
     /// Mostra a janela de novo.
     Mostrar,
     Gravando(bool),
+    IniciarComWindows,
     Sair,
 }
 
@@ -62,7 +64,13 @@ fn gravar_config(c: &Config) -> Result<(), String> {
     gravar().map_err(|e| format!("Não foi possível salvar o cadastro: {e}"))
 }
 
-fn iniciar() -> Result<(), String> {
+fn avisar(texto: &str) {
+    // SAFETY: textos válidos durante a chamada.
+    unsafe { MessageBoxW(None, &HSTRING::from(texto), w!("DigiVigCam"), MB_OK | MB_ICONERROR) };
+}
+
+/// `oculto`: começa só na bandeja.
+fn iniciar(oculto: bool) -> Result<(), String> {
     let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     let central = Central::nova(ler_config(), Box::new(cofre::CofreWindows), Box::new(gravar_config), pasta(dirs::video_dir()), rt.handle().clone());
 
@@ -91,6 +99,7 @@ fn iniciar() -> Result<(), String> {
     let (vigia, p) = (central.clone(), proxy.clone());
     std::thread::spawn(move || loop {
         let gravando = vigia.gravando();
+        vigia.poupar();
         if gravando {
             // SAFETY: sem ponteiros; só reinicia a contagem de inatividade do Windows.
             unsafe { SetThreadExecutionState(ES_SYSTEM_REQUIRED) };
@@ -102,6 +111,8 @@ fn iniciar() -> Result<(), String> {
     });
     // Sem o ícone não haveria como voltar à janela: nesse caso, o X encerra o programa.
     let mut icone = bandeja::criar(&proxy);
+    let oculto = oculto && icone.is_some();
+    dono.pausar(oculto);
     let janela = WindowBuilder::new()
         .with_title("DigiVigCam")
         // O instalador encontra a janela por esta classe, para pedir que ela feche.
@@ -109,6 +120,7 @@ fn iniciar() -> Result<(), String> {
         .with_window_icon(Icon::from_resource(1, None).ok())
         .with_inner_size(LogicalSize::new(1280.0, 760.0))
         .with_min_inner_size(LogicalSize::new(640.0, 420.0))
+        .with_visible(!oculto)
         .build(&eventos)
         .map_err(|e| e.to_string())?;
 
@@ -145,6 +157,10 @@ fn iniciar() -> Result<(), String> {
         .build(&janela)
         .map_err(|e| format!("Não foi possível abrir o WebView2: {e}"))?;
 
+    if oculto {
+        let _ = webview.set_visible(false);
+    }
+
     eventos.run(move |ev, _, fluxo| {
         // Mantém a janela, o WebView e o Tokio vivos enquanto o programa roda.
         let _ = (&webview, &rt);
@@ -169,8 +185,17 @@ fn iniciar() -> Result<(), String> {
                 janela.set_focus();
             }
             Event::UserEvent(Ev::Gravando(sim)) => {
-                if let Some(i) = &icone {
+                if let Some((i, _)) = &icone {
                     let _ = i.set_tooltip(Some(if sim { "DigiVigCam: gravando" } else { "DigiVigCam" }));
+                }
+            }
+            Event::UserEvent(Ev::IniciarComWindows) => {
+                if let Some((_, item)) = &icone {
+                    let r = inicio::definir(item.is_checked());
+                    item.set_checked(inicio::ativo());
+                    if let Err(e) = r {
+                        avisar(e);
+                    }
                 }
             }
             Event::UserEvent(Ev::Sair) => {
@@ -203,14 +228,18 @@ fn apagar_dados() {
 }
 
 pub fn executar() {
-    if std::env::args().nth(1).as_deref() == Some("--apagar-dados") {
+    let argumento = std::env::args().nth(1);
+    let oculto = argumento.as_deref() == Some(inicio::ARGUMENTO);
+    if argumento.as_deref() == Some("--apagar-dados") {
         return apagar_dados();
     }
     if !bandeja::unica() {
-        return bandeja::chamar_aberto();
+        if !oculto {
+            bandeja::chamar_aberto();
+        }
+        return;
     }
-    if let Err(e) = iniciar() {
-        // SAFETY: textos válidos durante a chamada.
-        unsafe { MessageBoxW(None, &HSTRING::from(e), w!("DigiVigCam"), MB_OK | MB_ICONERROR) };
+    if let Err(e) = iniciar(oculto) {
+        avisar(&e);
     }
 }
