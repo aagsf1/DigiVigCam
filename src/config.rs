@@ -35,14 +35,11 @@ pub struct Camera {
     pub usuario: String,
     pub familia: Familia,
     /// Só em `Outra`: caminho do vídeo principal e do secundário, sem login. Vazio: pergunta à câmera.
-    /// Quando o endereço leva a senha, aqui fica [`MARCA_SENHA`] no lugar dela.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub principal: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub secundario: String,
 }
-
-const MARCA_SENHA: &str = "{senha}";
 
 /// Separa porta e caminho de um endereço digitado, descartando usuário e senha.
 fn separar_endereco(texto: &str, ip: Ipv4Addr, senha: &str) -> Result<(Option<u16>, String), &'static str> {
@@ -73,22 +70,15 @@ fn separar_endereco(texto: &str, ip: Ipv4Addr, senha: &str) -> Result<(Option<u1
     if !t.starts_with('/') {
         t.insert(0, '/');
     }
-    if !senha.is_empty() {
-        for s in [senha.to_string(), utf8_percent_encode(senha, NON_ALPHANUMERIC).to_string()] {
-            let (procura, fim) = (format!("={s}"), t.len());
-            if let Some(p) = t.find(&procura).filter(|p| p + procura.len() == fim || matches!(t.as_bytes()[p + procura.len()], b'&' | b'/' | b'_')) {
-                t.replace_range(p + 1..p + procura.len(), MARCA_SENHA);
-            }
-        }
+    // O cadastro fica num arquivo comum: nenhuma senha pode ir para ele. Por isso, um parâmetro só pode ser um
+    // número curto, como o canal, e a senha da câmera não pode ser um trecho do endereço.
+    let curto = |v: &str| v.len() <= 2 && v.bytes().all(|b| b.is_ascii_digit());
+    if t.split('=').skip(1).any(|v| !curto(v.split(['&', '/', '_']).next().unwrap_or(""))) {
+        return Err("os parâmetros do endereço do vídeo só podem ser números de até dois dígitos (ex.: ?channel=1).");
     }
-    // O cadastro fica num arquivo comum: nenhuma senha pode ir para ele.
-    let minusculas = t.to_ascii_lowercase();
-    let exposta = ["password=", "passwd=", "pass=", "pwd=", "senha="]
-        .iter()
-        .flat_map(|n| minusculas.match_indices(n).map(move |(p, _)| p + n.len()))
-        .any(|p| !t[p..].is_empty() && !t[p..].starts_with(['&', '/']) && !t[p..].starts_with(MARCA_SENHA));
-    if exposta {
-        return Err("o endereço do vídeo contém uma senha diferente da informada no campo Senha.");
+    let codificada = utf8_percent_encode(senha, NON_ALPHANUMERIC).to_string();
+    if !senha.is_empty() && t.split(['/', '?', '&', '_']).any(|p| p == senha || p == codificada) {
+        return Err("o endereço do vídeo não pode conter a senha. Ela vai só no campo Senha.");
     }
     Ok((porta, t))
 }
@@ -157,7 +147,7 @@ impl Camera {
         Ok(())
     }
 
-    /// Arruma os endereços digitados. A senha serve só para tirá-la deles.
+    /// Arruma os endereços digitados. A senha serve só para conferir que ela não está neles.
     pub fn arrumar(&mut self, senha: &str) -> Result<(), String> {
         if self.familia != Familia::Outra {
             self.principal.clear();
@@ -199,7 +189,7 @@ impl Camera {
             }
             Familia::Outra => {
                 let c = if fluxo == Fluxo::Secundario && !self.secundario.is_empty() { &self.secundario } else { &self.principal };
-                format!("{base}{}", c.replace(MARCA_SENHA, &utf8_percent_encode(senha, NON_ALPHANUMERIC).to_string()))
+                format!("{base}{}", c)
             }
         };
         Url::parse(&texto).map_err(|_| "endereço inválido".into())

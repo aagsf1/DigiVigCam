@@ -2,6 +2,11 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.9.1 (2027-01-01)
+
+- O Kaspersky barrou o instalador da 0.9.0, classificando o programa como ladrão de senhas (`VHO:Trojan-PSW.Win32.Stealer.gen`). O trecho mais suspeito, uma lista de nomes de parâmetros de senha usada para não gravar a senha no cadastro, foi trocado por uma regra mais simples e mais segura: no endereço digitado de outra marca, parâmetros só podem ser números de até dois dígitos, e a senha não pode fazer parte dele. Não há garantia de que o alerta não se repita.
+- O programa deixou de registrar a leitura direta do teclado e do mouse, que a biblioteca da janela ligava por padrão e ele não usa.
+
 ## 0.9.0 (2027-01-01)
 
 - Novo: **mosaico em tela cheia**, pelo botão **Tela cheia** ou pela tecla F11. Clicar numa câmera abre só ela; Esc volta ao mosaico em tela cheia e, nele, Esc ou F11 volta à janela.

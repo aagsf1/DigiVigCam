@@ -47,12 +47,14 @@ fn endereco_digitado_de_outra_marca() {
 
 #[test]
 fn senha_no_endereco_nao_vai_para_o_arquivo() {
-    for (texto, senha) in [("/v?user=adm&password=Ab@1&ch=1", "Ab@1"), ("/v?user=adm&password=Ab%401", "Ab@1")] {
-        let c = outra(texto, "", senha).unwrap();
-        let arq = serde_json::to_string(&c).unwrap();
-        assert!(arq.contains("{senha}") && !arq.contains("Ab"), "{arq}");
-        assert!(c.endereco(Fluxo::Principal, "nova").unwrap().as_str().contains("password=nova"));
+    let c = outra("rtsp://adm:Ab@1@192.168.1.52/cam?channel=1&subtype=0", "", "Ab@1").unwrap();
+    assert_eq!(c.principal, "/cam?channel=1&subtype=0");
+    // Com ou sem a senha no campo próprio, e com qualquer nome de parâmetro.
+    for senha in ["Ab@1", "1234", ""] {
+        for ruim in ["/v?user=adm&password=Ab@1", "/v?x=Ab%401&ch=1", "/v?k=1234", "/user=adm_k=1234_channel=1", "/v?a=1&b=x=y"] {
+            assert!(outra(ruim, "", senha).is_err(), "{ruim} {senha}");
+        }
     }
-    assert!(outra("/v?user=adm&password=outra", "", "Ab@1").is_err());
-    assert!(outra("/v?user=adm&password=outra", "", "").is_err());
+    assert!(outra("/live/adm/Ab%401", "", "Ab@1").is_err());
+    assert!(outra("/live/adm/1234", "", "1234").is_err());
 }
