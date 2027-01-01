@@ -42,6 +42,7 @@
   label { display:grid; gap:4px; font-size:13px; color:var(--fraco) }
   input,select { font:inherit; color:var(--texto); background:var(--peca); border:1px solid var(--borda); border-radius:6px; padding:6px 8px; width:100% }
   textarea { width:100%; font:13px/1.5 Consolas,monospace; color:var(--texto); background:var(--peca); border:1px solid var(--borda); border-radius:6px; padding:10px; margin-bottom:12px; resize:vertical }
+  #busca { border:1px solid var(--destaque); border-radius:8px; padding:12px; margin:0 0 12px } #busca h3 { font-size:15px; margin:0 0 6px } #busca p { margin:0; font-size:13px; color:var(--fraco) } #achadas { list-style:none; margin:0; padding:0 } #achadas li { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:8px } #achadas small { display:block }
   #gravacao { border-top:1px solid var(--borda); padding-top:12px } #gravacao h3 { font-size:15px; margin:0 0 8px } #gravacao .campos { display:grid; grid-template-columns:2fr 1fr; gap:10px; align-items:end } #g-uso { font-size:13px; color:var(--fraco); margin:8px 0 }
   .ver { display:flex; align-items:center; gap:8px; padding-bottom:8px } .ver input { width:auto }
   .acoes { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap } #erro { color:var(--alerta); min-height:1.5em; margin:4px 0 8px }
@@ -73,9 +74,9 @@
 </dialog>
 <dialog id="cadastro" aria-labelledby="titulo">
   <h2 id="titulo">Câmeras <small>DigiVigCam {{VERSAO}}</small></h2>
-  <form id="form"><div id="lista"></div>
+  <form id="form"><section id="busca" hidden><h3>Câmeras na rede</h3><p id="busca-texto" role="status"></p><ul id="achadas"></ul></section><div id="lista"></div>
     <section id="gravacao"><h3>Gravações</h3><div class="campos"><label>Pasta<input id="g-pasta"></label><label>Limite das gravações contínuas, em GB<input id="g-limite" type="number" min="1" max="100000" step="1" required></label></div><p id="g-uso"></p></section><p id="erro" role="alert"></p>
-    <div class="acoes"><button type="button" id="nova">Adicionar câmera</button><button type="button" id="cancelar">Cancelar</button><button class="principal">Salvar</button></div>
+    <div class="acoes"><button type="button" id="buscar">Buscar na rede</button><button type="button" id="nova">Adicionar câmera</button><button type="button" id="cancelar">Cancelar</button><button class="principal">Salvar</button></div>
   </form>
 </dialog>
 <script>
@@ -350,8 +351,37 @@ $('#abrir').onclick = async () => {
   $('#cadastro').showModal();
 };
 $('#nova').onclick = () => $('#lista').append(linha({ id: proximoId() }));
+// Procura câmeras na rede; adicionar só preenche o cadastro, que ainda pede usuário e senha.
+$('#buscar').onclick = async () => {
+  const texto = $('#busca-texto'), lista = $('#achadas');
+  $('#buscar').disabled = true; $('#busca').hidden = false; lista.replaceChildren(); texto.textContent = 'Procurando…';
+  $('#cadastro').scrollTop = 0;
+  try {
+    const r = await fetch('/api/busca'), achadas = await r.json();
+    if (!r.ok) throw new Error(achadas.erro);
+    texto.textContent = achadas.length ? '' : 'Nenhuma câmera respondeu. Confira se ela está ligada na mesma rede; um firewall também pode bloquear a resposta. Ainda dá para adicionar pelo IP.';
+    lista.append(...achadas.map(itemAchado));
+  } catch (e) { texto.textContent = e.message || 'A busca não terminou. Tente de novo.'; }
+  $('#buscar').disabled = false;
+};
+function itemAchado(a) {
+  const li = document.createElement('li'), d = document.createElement('span'), b = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Adicionar' });
+  const tipo = { uniview: 'Guard Home', xiongmai: 'VMS (Xiongmai)' }[a.familia];
+  d.append(a.nome || 'Câmera sem nome', Object.assign(document.createElement('small'), { textContent: `${a.ip}, tipo ${tipo}${a.certo ? '' : ' (provável)'}` }));
+  const marcar = () => { b.disabled = true; b.textContent = 'No cadastro'; };
+  if ([...document.querySelectorAll('fieldset [name=ip]')].some((i) => i.value.trim() === a.ip)) marcar();
+  b.onclick = () => {
+    // A linha em branco, aberta sozinha no primeiro uso, é aproveitada.
+    const vazia = [...document.querySelectorAll('fieldset')].find((f) => ['nome', 'ip', 'usuario', 'senha'].every((n) => !$(`[name=${n}]`, f).value));
+    const f = linha({ id: vazia ? +vazia.dataset.id : proximoId(), nome: a.nome || 'Câmera ' + a.ip.split('.')[3], ip: a.ip, familia: a.familia });
+    if (vazia) vazia.replaceWith(f); else $('#lista').append(f);
+    marcar(); f.scrollIntoView({ block: 'center' }); $('[name=usuario]', f).focus();
+  };
+  li.append(d, b);
+  return li;
+}
 $('#cancelar').onclick = () => $('#cadastro').close();
-$('#cadastro').addEventListener('close', () => $('#lista').replaceChildren());
+$('#cadastro').addEventListener('close', () => { $('#lista').replaceChildren(); $('#busca').hidden = true; });
 $('#form').onsubmit = async (e) => {
   e.preventDefault();
   const dados = [...document.querySelectorAll('fieldset')].map((f) => {

@@ -261,6 +261,10 @@ impl Central {
                 Ok(()) => ok(),
                 Err(e) => Resposta::erro(400, &e),
             },
+            ("GET", ["api", "busca"]) => match crate::busca::buscar().await {
+                Ok(l) => Resposta::json(json!(l)),
+                Err(e) => Resposta::erro(503, e),
+            },
             ("POST", ["api", "teste"]) => {
                 let cams = {
                     let i = self.trava();

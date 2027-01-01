@@ -3,6 +3,7 @@
 Reúne em um só programa para Windows câmeras de fabricantes diferentes, pela rede local e sem nuvem.
 
 - Mosaico ao vivo; clique numa câmera para ampliar em tela cheia, Esc para voltar.
+- Busca de câmeras na rede local, para não digitar IP nem tipo.
 - Gravação em MP4, pelo botão de cada câmera ou contínua, com limite de disco.
 - O mosaico usa o vídeo secundário (mais leve); a tela cheia usa o principal.
 - Movimento (PTZ) em tela cheia: segure os botões ou as setas do teclado; + e − para o zoom. Só aparece nas câmeras que respondem a ele.

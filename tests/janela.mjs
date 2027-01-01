@@ -38,6 +38,8 @@ try {
     conferir('tela inicial', (await ev('document.body.innerText'))?.includes('Nenhuma câmera cadastrada'));
     conferir('WebCodecs disponível', await ev("isSecureContext && 'VideoDecoder' in window"));
     console.log('info  H.265 nesta máquina:', await ev("VideoDecoder.isConfigSupported({codec:'hvc1.1.6.L93.B0'}).then(r=>r.supported)"));
+    const busca = await ev("fetch('/api/busca').then(async r=>r.status+' '+await r.text())");
+    conferir('busca na rede termina', /^(200 \[|503 )/.test(busca ?? ''), busca);
     // Cadastra pelo formulário, como a pessoa faria. Nada responde em 127.0.0.1:554.
     await ev(`(async()=>{document.querySelector('#abrir').click();await new Promise(r=>setTimeout(r,500));
       const f=document.querySelector('fieldset');for(const [k,v] of Object.entries({nome:'Portão',ip:'127.0.0.1',usuario:'ver',senha:'Ç@& #1'}))f.querySelector('[name='+k+']').value=v;

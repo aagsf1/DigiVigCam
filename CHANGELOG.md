@@ -2,6 +2,10 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.7.0 (2027-01-01)
+
+- Novo: **Buscar na rede**, em **Câmeras**, lista as câmeras que respondem na rede local e preenche nome, IP e tipo; falta só informar usuário e senha. A busca pergunta a todos e escuta as respostas, sem testar portas nem tentar login.
+
 ## 0.6.0 (2027-01-01)
 
 - Novo: **gravação**. Cada câmera tem um botão **Gravar** (tecla G em tela cheia), e em **Câmeras** dá para marcar as que gravam continuamente enquanto o programa estiver aberto.
