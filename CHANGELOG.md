@@ -2,12 +2,13 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
-## Próxima versão
+## 0.7.2 (2027-01-01)
 
 - Em tela cheia, a imagem fica limpa: nome, Gravar, movimento e o botão de sair aparecem ao mexer o mouse e somem 3 segundos depois que ele para. Setas, +, −, G e Esc funcionam com tudo oculto. Avisos de falha continuam visíveis.
 - Corrigido: câmera que só cai no mosaico. Depois de quatro quedas seguidas do vídeo secundário, o mosaico passa a usar o vídeo principal dela, que exige um pouco mais do computador.
 - Corrigido: abrir ou fechar a tela cheia de uma câmera que recusou a senha repetia o login recusado. Agora ele só é repetido quando você salva o cadastro.
 - Salvar o cadastro sem mudanças não regrava o arquivo nem as senhas no Windows; só tenta conectar de novo.
+- Aviso: o instalador não tem assinatura digital, e um antivírus pode bloqueá-lo. Um bloqueio já ocorreu na 0.7.0; a causa não foi comprovada, e estas correções não garantem que ele não se repita.
 
 ## 0.7.1 (2027-01-01)
 
