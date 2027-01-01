@@ -114,6 +114,8 @@ impl Central {
             gravador
         };
         let tarefa = match i.senhas.get(&cam.id).cloned() {
+            // Abrir a tela cheia não pode repetir um login recusado.
+            Some(_) if fila.login_recusado() => None,
             Some(senha) => Some(self.rt.spawn(manter(cam.clone(), fluxo, senha, fila.clone()))),
             None => {
                 fila.estado("senha", "Falta a senha. Informe em Câmeras.");

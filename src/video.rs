@@ -54,6 +54,8 @@ pub struct Fila {
     consultas: AtomicU32,
     /// O vídeo secundário desta câmera não se sustenta: o mosaico passa a usar o principal.
     so_principal: AtomicBool,
+    /// A câmera recusou o login: nada o repete até a pessoa salvar o cadastro de novo.
+    recusado: AtomicBool,
 }
 
 impl Fila {
@@ -88,10 +90,15 @@ impl Fila {
         self.com(|i| i.proporcao.is_none()) && self.consultas.fetch_add(1, Ordering::Relaxed) < 2
     }
 
+    pub fn login_recusado(&self) -> bool {
+        self.recusado.load(Ordering::Relaxed)
+    }
+
     pub fn marcar_login(&self, aceito: bool) {
         if !aceito {
             self.consultas.store(0, Ordering::Relaxed);
             self.so_principal.store(false, Ordering::Relaxed);
+            self.recusado.store(false, Ordering::Relaxed);
             self.com(|i| i.proporcao = None);
         }
         self.aceito.store(aceito, Ordering::Relaxed);
@@ -380,6 +387,7 @@ pub async fn manter(cam: Camera, fluxo: Fluxo, senha: String, fila: Arc<Fila>) {
         let (recebeu, falha) = conectar(&cam, if fila.so_principal.load(Ordering::Relaxed) { Fluxo::Principal } else { fluxo }, &senha, &fila).await;
         match falha {
             Falha::Parar(texto) => {
+                fila.recusado.store(true, Ordering::Relaxed);
                 fila.estado("senha", &texto);
                 return;
             }
