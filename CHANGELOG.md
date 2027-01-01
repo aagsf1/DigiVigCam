@@ -6,6 +6,7 @@ A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma re
 
 - Em tela cheia, a imagem fica limpa: nome, Gravar, movimento e o botão de sair aparecem ao mexer o mouse e somem 3 segundos depois que ele para. Setas, +, −, G e Esc funcionam com tudo oculto. Avisos de falha continuam visíveis.
 - Corrigido: câmera que só cai no mosaico. Depois de quatro quedas seguidas do vídeo secundário, o mosaico passa a usar o vídeo principal dela, que exige um pouco mais do computador.
+- Salvar o cadastro sem mudanças não regrava o arquivo nem as senhas no Windows; só tenta conectar de novo.
 
 ## 0.7.1 (2027-01-01)
 

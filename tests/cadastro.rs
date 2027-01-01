@@ -6,13 +6,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Default)]
-struct Falso(Arc<(Mutex<HashMap<u32, String>>, AtomicUsize)>);
+struct Falso(Arc<(Mutex<HashMap<u32, String>>, AtomicUsize, AtomicUsize)>);
 impl Cofre for Falso {
     fn ler(&self, id: u32) -> Option<String> {
         self.0 .1.fetch_add(1, Ordering::SeqCst);
         self.0 .0.lock().unwrap().get(&id).cloned()
     }
     fn gravar(&self, id: u32, s: &str) -> Result<(), String> {
+        self.0 .2.fetch_add(1, Ordering::SeqCst);
         self.0 .0.lock().unwrap().insert(id, s.into());
         Ok(())
     }
@@ -40,6 +41,9 @@ async fn cofre_lido_so_ao_abrir() {
     };
     let c = abrir(Config::default());
     assert_eq!(c.atender("POST", "/api/cameras", lista(&[1, 2, 3], "segredo").as_bytes()).await.codigo, 200);
+    // A mesma senha digitada de novo não é regravada.
+    assert_eq!(c.atender("POST", "/api/cameras", lista(&[1, 2, 3], "segredo").as_bytes()).await.codigo, 200);
+    assert_eq!(cofre.0 .2.load(Ordering::SeqCst), 3);
     // Sem senha no formulário: mantém a guardada. A câmera 3 sai, e a senha dela também.
     assert_eq!(c.atender("POST", "/api/cameras", lista(&[1, 2], "").as_bytes()).await.codigo, 200);
     let r = String::from_utf8(c.atender("GET", "/api/cameras", b"").await.corpo).unwrap();

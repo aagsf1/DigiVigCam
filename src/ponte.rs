@@ -220,7 +220,9 @@ impl Central {
         let mut cfg = Config { cameras: novas.iter().map(|n| n.camera.clone()).collect(), gravacao: i.cfg.gravacao.clone() };
         cfg.gravacao.continuas.retain(|id| cfg.cameras.iter().any(|c| c.id == *id));
         cfg.validar()?;
-        (self.gravar)(&cfg)?;
+        if cfg != i.cfg {
+            (self.gravar)(&cfg)?;
+        }
         let antigas = std::mem::replace(&mut i.cfg, cfg).cameras;
         for a in &antigas {
             if !novas.iter().any(|n| n.camera.id == a.id) {
@@ -231,8 +233,11 @@ impl Central {
         }
         for n in &novas {
             if !n.senha.is_empty() {
-                self.cofre.gravar(n.camera.id, &n.senha)?;
-                i.senhas.insert(n.camera.id, n.senha.clone());
+                // Digitar a mesma senha só tenta conectar de novo; não há o que gravar.
+                if i.senhas.get(&n.camera.id) != Some(&n.senha) {
+                    self.cofre.gravar(n.camera.id, &n.senha)?;
+                    i.senhas.insert(n.camera.id, n.senha.clone());
+                }
             }
             if !n.senha.is_empty() || !antigas.contains(&n.camera) {
                 let fluxo = i.canais.get(&n.camera.id).map_or(Fluxo::Secundario, |c| c.fluxo);
