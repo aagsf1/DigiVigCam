@@ -2,6 +2,13 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.7.1 (2027-01-01)
+
+- Corrigido: um pacote de vídeo com defeito derrubava a conexão, e a câmera ficava caindo e voltando. Agora ele é ignorado e o vídeo segue.
+- O programa abre menos conexões: a consulta da proporção da imagem é feita uma vez por câmera, e não a cada reconexão. Câmera que cai logo depois de conectar espera até 8 segundos entre as tentativas.
+- O aviso sobre a imagem só aparece depois de 5 segundos sem vídeo, diz há quanto tempo ela está parada e não chama mais qualquer queda de "sem resposta". **Medir atraso** mostra quantas quedas houve e o motivo da última.
+- Na busca, câmeras que se identificam com o mesmo nome recebem o fim do IP para distingui-las.
+
 ## 0.7.0 (2027-01-01)
 
 - Novo: **Buscar na rede**, em **Câmeras**, lista as câmeras que respondem na rede local e preenche nome, IP e tipo; falta só informar usuário e senha. A busca pergunta a todos e escuta as respostas, sem testar portas nem tentar login.

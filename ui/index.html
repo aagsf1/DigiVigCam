@@ -28,7 +28,7 @@
   .cam:hover .ampliar, .cam .toque:focus-visible ~ .ampliar { opacity:1; background:#000d; color:var(--destaque) }
   .cam .ampliar svg { width:100%; height:100%; display:block; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
   .cam .ampliar .sair, .ampliada .ampliar .entrar { display:none } .ampliada .ampliar .sair { display:block }
-  .cam .medidor { display:none; position:absolute; right:8px; bottom:8px; padding:6px 10px; border-radius:4px; background:#000c; font-size:13px; text-align:left; white-space:pre-line } body.medindo .medidor { display:block }
+  .cam .medidor { display:none; max-width:calc(100% - 16px); position:absolute; right:8px; bottom:8px; padding:6px 10px; border-radius:4px; background:#000c; font-size:13px; text-align:left; white-space:pre-line } body.medindo .medidor { display:block }
   .cam .aviso { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; background:#000a; color:var(--fraco); white-space:pre-line }
   .cam .aviso.problema { color:var(--alerta) } .cam .aviso:empty { display:none }
   body.foco header { display:none } body.foco main { padding:0; grid-template-columns:1fr !important } body.foco .cam { border:0; border-radius:0 } body.foco .cam:not(.ampliada) { display:none }
@@ -181,7 +181,7 @@ class Tela {
     if (!a.length) { this.medidor.textContent = 'sem imagem'; return; }
     const media = (k) => Math.round(a.reduce((s, x) => s + x[k] - a[0][k], 0) / a.length + a[0][k]);
     this.medidor.textContent = `atraso no programa: ${media('entrega') + media('dec')} ms (entrega ${media('entrega')}, decodificador ${media('dec')}, ${media('retidos')} quadros retidos)\n`
-      + `oscilação da entrega: ${Math.round(media('rede') - Math.min(...a.map((x) => x.rede)))} ms; acumulado desde a conexão: ${Math.round(media('rede') - this.menorRede)} ms\n${this.canvas.width}×${this.canvas.height} exibido em ${(this.razao || 0).toFixed(2).replace('.', ',')}:1, ${Math.round(a.length / 3)} quadros/s, reordenação ${this.reordenacao === 255 ? 'não lida' : this.reordenacao}`;
+      + `oscilação da entrega: ${Math.round(media('rede') - Math.min(...a.map((x) => x.rede)))} ms; acumulado desde a conexão: ${Math.round(media('rede') - this.menorRede)} ms\n${this.canvas.width}×${this.canvas.height} exibido em ${(this.razao || 0).toFixed(2).replace('.', ',')}:1, ${Math.round(a.length / 3)} quadros/s, reordenação ${this.reordenacao === 255 ? 'não lida' : this.reordenacao}\nquedas da conexão desde a abertura: ${this.estado?.quedas || 0}${this.estado?.quedas ? ` (última: ${this.estado.motivo})` : ''}`;
   }
   // O vídeo do mosaico pode vir espremido: vale a proporção do vídeo principal, quando a câmera a informou.
   ajustar() {
@@ -190,7 +190,12 @@ class Tela {
   }
   mostrarEstado() {
     const e = this.estado;
-    if (e && !(this.semSuporte && e.estado === 'ao-vivo')) this.avisar(e.texto, e.estado === 'erro' || e.estado === 'senha');
+    if (!e || this.semSuporte && e.estado === 'ao-vivo') return;
+    // Queda curta: a imagem continua limpa. O aviso só cobre a câmera quando ela está parada de fato.
+    const parada = this.ultimo ? Math.floor((agora() - this.ultimo) / 1000) : null;
+    const problema = e.estado === 'erro' || e.estado === 'senha';
+    if (e.estado !== 'senha' && parada !== null && parada < 5) this.avisar('');
+    else this.avisar(problema && parada !== null ? `Imagem parada há ${parada} s. ${e.texto}` : e.texto, problema);
   }
   async preparar(cfg) {
     this.soltar();
@@ -203,7 +208,7 @@ class Tela {
     const dec = new VideoDecoder({
       output: (q) => {
         if (this.canvas.width !== q.displayWidth || this.canvas.height !== q.displayHeight) { this.canvas.width = q.displayWidth; this.canvas.height = q.displayHeight; this.ajustar(); }
-        this.ctx.drawImage(q, 0, 0); this.anotar(q.timestamp); q.close(); this.quadros++;
+        this.ultimo = agora(); this.ctx.drawImage(q, 0, 0); this.anotar(q.timestamp); q.close(); this.quadros++;
       },
       error: () => { if (this.dec === dec) { this.dec = null; this.reiniciar = true; } },
     });
@@ -293,6 +298,7 @@ function alternarMedidor() {
   $('#medir').setAttribute('aria-pressed', document.body.classList.toggle('medindo'));
 }
 $('#medir').onclick = alternarMedidor;
+setInterval(() => telas.forEach((t) => { if (t.estado?.estado === 'erro') t.mostrarEstado(); }), 1000);
 setInterval(() => { if (document.body.classList.contains('medindo')) telas.forEach((t) => t.medir()); }, 1000);
 let testando = false;
 $('#testar').onclick = async () => {
@@ -360,6 +366,7 @@ $('#buscar').onclick = async () => {
     const r = await fetch('/api/busca'), achadas = await r.json();
     if (!r.ok) throw new Error(achadas.erro);
     texto.textContent = achadas.length ? '' : 'Nenhuma câmera respondeu. Confira se ela está ligada na mesma rede; um firewall também pode bloquear a resposta. Ainda dá para adicionar pelo IP.';
+    for (const a of achadas) a.repetido = achadas.filter((o) => o.nome === a.nome).length > 1;
     lista.append(...achadas.map(itemAchado));
   } catch (e) { texto.textContent = e.message || 'A busca não terminou. Tente de novo.'; }
   $('#buscar').disabled = false;
@@ -373,7 +380,10 @@ function itemAchado(a) {
   b.onclick = () => {
     // A linha em branco, aberta sozinha no primeiro uso, é aproveitada.
     const vazia = [...document.querySelectorAll('fieldset')].find((f) => ['nome', 'ip', 'usuario', 'senha'].every((n) => !$(`[name=${n}]`, f).value));
-    const f = linha({ id: vazia ? +vazia.dataset.id : proximoId(), nome: a.nome || 'Câmera ' + a.ip.split('.')[3], ip: a.ip, familia: a.familia });
+    // Câmeras iguais se identificam com o mesmo nome: o fim do IP as distingue.
+    const fim = a.ip.split('.')[3], usados = [...document.querySelectorAll('fieldset [name=nome]')].map((i) => i.value.trim());
+    const nome = !a.nome ? 'Câmera ' + fim : a.repetido || usados.includes(a.nome) ? `${a.nome} ${fim}` : a.nome;
+    const f = linha({ id: vazia ? +vazia.dataset.id : proximoId(), nome, ip: a.ip, familia: a.familia });
     if (vazia) vazia.replaceWith(f); else $('#lista').append(f);
     marcar(); f.scrollIntoView({ block: 'center' }); $('[name=usuario]', f).focus();
   };

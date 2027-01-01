@@ -28,6 +28,16 @@ impl Error {
             _ => None,
         }
     }
+
+    /// Returns true if only one packet was unusable, so the stream can continue.
+    pub fn is_packet_error(&self) -> bool {
+        matches!(
+            self.0.as_ref(),
+            ErrorInt::PacketError { .. }
+                | ErrorInt::RtpPacketError { .. }
+                | ErrorInt::RtspUnassignedChannelError { .. }
+        )
+    }
 }
 
 #[derive(Debug, derive_more::Display, derive_more::Error)]

@@ -5,7 +5,7 @@ use futures_util::StreamExt;
 use retina::client::{Credentials, Demuxed, InitialTimestampPolicy, PlayOptions, Session, SessionOptions, SetupOptions, Transport};
 use retina::codec::{CodecItem, FrameFormat, ParametersRef, VideoFrame, VideoParameters};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
@@ -15,6 +15,9 @@ use tokio::time::timeout;
 const MAX_NA_FILA: usize = 60;
 const LIMITE_CONEXAO: Duration = Duration::from_secs(10);
 const LIMITE_SEM_VIDEO: Duration = Duration::from_secs(10);
+
+/// Conexão que durou isto é considerada boa.
+const ESTAVEL: Duration = Duration::from_secs(30);
 
 const TIPO_FORMATO: u8 = 0;
 const TIPO_QUADRO: u8 = 1;
@@ -32,6 +35,9 @@ struct Interno {
     proporcao_nova: bool,
     quadros: VecDeque<Bytes>,
     esperar_chave: bool,
+    /// Conexões que caíram depois de haver imagem, e o motivo técnico da última.
+    quedas: u32,
+    motivo: String,
     /// Muda a cada recomeço, para um pedido da tela antiga não levar o vídeo da nova.
     leitor: u64,
 }
@@ -42,6 +48,7 @@ pub struct Fila {
     interno: Mutex<Interno>,
     aviso: Notify,
     aceito: AtomicBool,
+    consultas: AtomicU32,
 }
 
 impl Fila {
@@ -52,10 +59,17 @@ impl Fila {
     }
 
     pub fn estado(&self, nome: &str, texto: &str) {
-        let corpo = serde_json::json!({ "estado": nome, "texto": texto }).to_string();
         self.com(|i| {
+            let corpo = serde_json::json!({ "estado": nome, "texto": texto, "quedas": i.quedas, "motivo": i.motivo }).to_string();
             i.estado = Some(mensagem(TIPO_ESTADO, corpo.as_bytes()));
             i.estado_novo = true;
+        });
+    }
+
+    fn queda(&self, motivo: String) {
+        self.com(|i| {
+            i.quedas += 1;
+            i.motivo = motivo;
         });
     }
 
@@ -64,7 +78,16 @@ impl Fila {
         self.aceito.load(Ordering::Relaxed)
     }
 
+    /// A consulta abre outra conexão, e há câmeras que aceitam poucas: basta uma resposta, em até três tentativas.
+    fn falta_proporcao(&self) -> bool {
+        self.com(|i| i.proporcao.is_none()) && self.consultas.fetch_add(1, Ordering::Relaxed) < 3
+    }
+
     pub fn marcar_login(&self, aceito: bool) {
+        if !aceito {
+            self.consultas.store(0, Ordering::Relaxed);
+            self.com(|i| i.proporcao = None);
+        }
         self.aceito.store(aceito, Ordering::Relaxed);
     }
 
@@ -226,6 +249,14 @@ fn traduzir(e: &retina::Error, login: bool, usuario: &str) -> Falha {
     }
 }
 
+/// Descrição técnica curta. Respostas da câmera ficam de fora, porque podem repetir o endereço com a senha.
+fn tecnico(e: &retina::Error) -> String {
+    match e.status_code() {
+        Some(n) => format!("resposta {n}"),
+        None => e.to_string().lines().next().unwrap_or("").chars().take(160).collect(),
+    }
+}
+
 pub(crate) async fn abrir(cam: &Camera, fluxo: Fluxo, senha: &str, transporte: Transport) -> Result<Demuxed, Falha> {
     let url = cam.endereco(fluxo, senha).map_err(|_| Falha::Outra("Endereço inválido."))?;
     let opcoes = SessionOptions::default()
@@ -293,6 +324,11 @@ async fn conectar(cam: &Camera, fluxo: Fluxo, senha: &str, fila: &Arc<Fila>) -> 
     let (mut tem_formato, mut recebeu) = (false, false);
     // O limite conta desde o último quadro de vídeo: áudio ou metadados não bastam.
     let mut prazo = tokio::time::Instant::now() + LIMITE_SEM_VIDEO;
+    let cair = |recebeu: bool, motivo: String| {
+        if recebeu {
+            fila.queda(motivo);
+        }
+    };
     loop {
         match tokio::time::timeout_at(prazo, sessao.next()).await {
             Ok(Some(Ok(CodecItem::VideoFrame(q)))) => {
@@ -302,15 +338,27 @@ async fn conectar(cam: &Camera, fluxo: Fluxo, senha: &str, fila: &Arc<Fila>) -> 
                     recebeu = true;
                     fila.marcar_login(true);
                     fila.estado("ao-vivo", "");
-                    if fluxo == Fluxo::Secundario {
+                    if fluxo == Fluxo::Secundario && fila.falta_proporcao() {
                         tokio::spawn(consultar_proporcao(cam.clone(), senha.to_string(), fila.clone()));
                     }
                 }
             }
             Ok(Some(Ok(_))) => {}
-            Ok(Some(Err(e))) => return (recebeu, traduzir(&e, false, &cam.usuario)),
-            Ok(None) => return (recebeu, Falha::Outra("A câmera encerrou a conexão.")),
-            Err(_) => return (recebeu, Falha::Outra("A câmera parou de enviar vídeo.")),
+            // Um pacote com defeito não justifica refazer a conexão; se nenhum servir, o prazo acaba.
+            Ok(Some(Err(e))) if e.is_packet_error() => {}
+            Ok(Some(Err(e))) => {
+                cair(recebeu, tecnico(&e));
+                let f = if e.status_code().is_some() { traduzir(&e, false, &cam.usuario) } else { Falha::Outra("A conexão com a câmera caiu.") };
+                return (recebeu, f);
+            }
+            Ok(None) => {
+                cair(recebeu, "conexão encerrada pela câmera".into());
+                return (recebeu, Falha::Outra("A câmera encerrou a conexão."));
+            }
+            Err(_) => {
+                cair(recebeu, "10 s sem vídeo".into());
+                return (recebeu, Falha::Outra("A câmera parou de enviar vídeo."));
+            }
         }
     }
 }
@@ -321,6 +369,7 @@ pub async fn manter(cam: Camera, fluxo: Fluxo, senha: String, fila: Arc<Fila>) {
     // Só na primeira vez: depois, o motivo da falha fica na tela até a imagem voltar.
     fila.estado("conectando", "Conectando…");
     loop {
+        let inicio = tokio::time::Instant::now();
         let (recebeu, falha) = conectar(&cam, fluxo, &senha, &fila).await;
         match falha {
             Falha::Parar(texto) => {
@@ -329,8 +378,12 @@ pub async fn manter(cam: Camera, fluxo: Fluxo, senha: String, fila: Arc<Fila>) {
             }
             Falha::Outra(texto) => fila.estado("erro", &format!("{texto} Tentando de novo…")),
         }
-        espera = if recebeu { 1 } else { (espera * 2).min(30) };
+        // Quem cai logo depois de conectar também espera cada vez mais, só que com um teto menor.
+        if recebeu && inicio.elapsed() > ESTAVEL {
+            espera = 1;
+        }
         tokio::time::sleep(Duration::from_secs(espera)).await;
+        espera = (espera * 2).min(if recebeu { 8 } else { 30 });
     }
 }
 

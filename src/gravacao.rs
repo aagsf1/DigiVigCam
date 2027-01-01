@@ -261,6 +261,7 @@ async fn sessao(cam: &Camera, senha: &str, quero: &mut watch::Receiver<Quero>, t
                     }
                 }
                 Ok(Some(Ok(_))) => {}
+                Ok(Some(Err(e))) if e.is_packet_error() => {}
                 _ => return Err(Falha::Outra("A câmera parou de enviar vídeo.")),
             }
         }
