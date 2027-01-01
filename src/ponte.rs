@@ -254,8 +254,12 @@ impl Central {
 
     fn salvar(&self, corpo: &[u8]) -> Result<(), String> {
         // O texto do erro do serde poderia repetir o que foi digitado; por isso não é repassado.
-        let novas: Vec<Salvar> = serde_json::from_slice(corpo).map_err(|_| "Confira os campos, principalmente o IP.")?;
+        let mut novas: Vec<Salvar> = serde_json::from_slice(corpo).map_err(|_| "Confira os campos, principalmente o IP.")?;
         let mut i = self.trava();
+        for n in &mut novas {
+            let senha = if n.senha.is_empty() { i.senhas.get(&n.camera.id).cloned().unwrap_or_default() } else { n.senha.clone() };
+            n.camera.arrumar(&senha)?;
+        }
         let mut cfg = Config { cameras: novas.iter().map(|n| n.camera.clone()).collect(), gravacao: i.cfg.gravacao.clone() };
         cfg.gravacao.continuas.retain(|id| cfg.cameras.iter().any(|c| c.id == *id));
         cfg.validar()?;

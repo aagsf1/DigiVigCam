@@ -169,7 +169,7 @@ fn iniciar(oculto: bool) -> Result<(), String> {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 janela.set_visible(false);
                 if icone.is_some() {
-                    let _ = webview.evaluate_script("soltarPtz(); if (ampliada()) ampliar(null)");
+                    let _ = webview.evaluate_script("soltarPtz(); encherMosaico(false)");
                     let _ = webview.set_visible(false);
                     dono.pausar(true);
                 } else {

@@ -36,8 +36,12 @@
   body.foco #ptz.ativo { display:block } #ptz div { display:grid; grid-template-columns:repeat(3,1fr); gap:4px } #ptz div + div { grid-template-columns:1fr 1fr; margin-top:4px } #ptz [hidden] { display:none !important }
   #ptz button { padding:0; height:42px; font-size:19px; background:#1a2023cc; touch-action:none; user-select:none } #ptz button.andando { background:var(--destaque); color:#08211c } #ptz #ritmo { width:100%; height:32px; margin-top:4px; font-size:13px }
   #ptz p { margin:0; font-size:13px; color:var(--alerta) } #ptz p:empty { display:none } #ptz div:not([hidden]) ~ p { margin-top:6px }
-  body.foco .cam .toque:focus-visible { outline:none } body.foco.limpa { cursor:none } body.foco.limpa .toque { cursor:none } body.limpa :is(.gravar, .continua, .ampliar, .nome, #ptz):not(:focus-visible) { opacity:0 !important; pointer-events:none } body.limpa .cam:hover { border-color:var(--borda) }
+  body.foco .cam .toque:focus-visible { outline:none } body.foco.limpa { cursor:none } body.foco.limpa .toque { cursor:none } body.limpa :is(.gravar, .continua, .ampliar, .nome, #ptz, #sair-cheia):not(:focus-visible) { opacity:0 !important; pointer-events:none } body.limpa .cam:hover { border-color:var(--borda) }
   .cam :is(.gravar, .continua, .ampliar, .nome), #ptz { transition:opacity .2s }
+  .cam .ponto { position:absolute; right:10px; bottom:10px; width:12px; height:12px; border-radius:50%; background:#f0453c; box-shadow:0 0 0 2px #000a; pointer-events:none } body.foco .ponto { display:none } body.medindo .medidor { right:30px }
+  body.cheia header { display:none } body.cheia main { padding:0; gap:2px } body.cheia .cam { border:0; border-radius:0 } body.cheia.limpa, body.cheia.limpa .toque { cursor:none }
+  #sair-cheia { display:none; position:fixed; left:50%; bottom:44px; transform:translateX(-50%); background:#000c; transition:opacity .2s } body.cheia:not(.foco) #sair-cheia { display:block }
+  .campo-outra { grid-column:1/-1 } .campo-outra[hidden] { display:none }
   #vazio { margin:auto; text-align:center; color:var(--fraco) }
   dialog { width:min(820px,94vw); max-height:90vh; background:var(--fundo); color:var(--texto); border:1px solid var(--borda); border-radius:10px; padding:20px } dialog::backdrop { background:#000a }
   fieldset { border:1px solid var(--borda); border-radius:8px; margin:0 0 12px; padding:12px; display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:10px; align-items:end }
@@ -51,8 +55,9 @@
 </style>
 </head>
 <body>
-<header><h1>DigiVigCam</h1><div class="acoes"><button id="medir" aria-pressed="false" title="Tecla M">Medir atraso</button><button id="testar">Testar transmissão</button><button id="pasta">Abrir gravações</button><button id="abrir">Câmeras</button></div></header>
+<header><h1>DigiVigCam</h1><div class="acoes"><button id="medir" aria-pressed="false" title="Tecla M">Medir atraso</button><button id="testar">Testar transmissão</button><button id="pasta">Abrir gravações</button><button id="cheia" title="Tecla F11">Tela cheia</button><button id="abrir">Câmeras</button></div></header>
 <main id="mosaico"></main>
+<button type="button" id="sair-cheia" title="Esc ou F11">Sair da tela cheia</button>
 <section id="ptz" aria-label="Movimento da câmera">
   <div id="direcoes">
     <button type="button" data-v="-1,1,0" aria-label="Mover para cima e esquerda">↖</button>
@@ -99,6 +104,7 @@ class Tela {
     this.gravar.onclick = (e) => { e.stopPropagation(); alternarGravacao(this); };
     this.continua = Object.assign(document.createElement('span'), { className: 'continua', textContent: 'Contínua', title: 'Gravação contínua em andamento', hidden: true });
     this.falha = Object.assign(document.createElement('span'), { className: 'falha', hidden: true });
+    this.ponto = Object.assign(document.createElement('span'), { className: 'ponto', title: 'Gravando', hidden: true });
     this.mostrarGravacao({});
     this.canvas = document.createElement('canvas');
     this.nome = Object.assign(document.createElement('span'), { className: 'nome', textContent: cam.nome });
@@ -108,7 +114,7 @@ class Tela {
     const icone = Object.assign(document.createElement('span'), { className: 'ampliar' });
     icone.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="entrar" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="sair" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>';
     this.toque.title = 'Tela cheia';
-    this.el.append(this.canvas, this.nome, this.aviso, this.medidor, this.toque, icone, this.gravar, this.continua, this.falha);
+    this.el.append(this.canvas, this.nome, this.aviso, this.medidor, this.toque, icone, this.gravar, this.continua, this.ponto, this.falha);
     this.el.onclick = () => ampliar(this.el.classList.contains('ampliada') ? null : this);
     this.ctx = this.canvas.getContext('2d', { alpha: false, desynchronized: true });
     this.receber();
@@ -122,6 +128,7 @@ class Tela {
     this.gravar.setAttribute('aria-pressed', this.pedida);
     this.gravar.title = this.pedida ? 'Parar a gravação (tecla G em tela cheia)' : 'Gravar esta câmera (tecla G em tela cheia)';
     this.continua.hidden = !g.continua;
+    this.ponto.hidden = !g.manual && !g.continua;
     this.falha.hidden = !g.erro; this.falha.textContent = g.erro || '';
   }
   fechar() { this.viva = false; this.soltar(); this.el.remove(); }
@@ -229,8 +236,17 @@ function ampliar(tela) {
   document.body.classList.toggle('foco', !!tela);
   mostrarPtz(tela);
   revelar();
-  window.ipc?.postMessage(tela ? 'tela-cheia' : 'janela');
+  ajustarJanela();
 }
+// O mosaico também pode ocupar a tela toda; sair de uma câmera volta ao modo em que ele estava.
+const mosaicoCheio = () => document.body.classList.contains('cheia');
+const ajustarJanela = () => window.ipc?.postMessage(ampliada() || mosaicoCheio() ? 'tela-cheia' : 'janela');
+function encherMosaico(sim) {
+  document.body.classList.toggle('cheia', sim);
+  if (ampliada()) ampliar(null); else { revelar(); ajustarJanela(); }
+}
+$('#cheia').onclick = (e) => { e.currentTarget.blur(); encherMosaico(true); };
+$('#sair-cheia').onclick = (e) => { e.currentTarget.blur(); encherMosaico(false); };
 async function atualizarGravacao() {
   try {
     const g = await (await fetch('/api/gravacao')).json();
@@ -337,7 +353,9 @@ $('#fechar-teste').onclick = () => $('#teste').close();
 addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'm' && !document.querySelector('dialog[open]')) alternarMedidor();
   if (e.key.toLowerCase() === 'g' && !e.repeat && ampliada()) alternarGravacao(ampliada());
-  if (e.key === 'Escape' && ampliada() && !$('#cadastro').open) ampliar(null); });
+  if (document.querySelector('dialog[open]')) return;
+  if (e.key === 'F11') { e.preventDefault(); if (!e.repeat) encherMosaico(!ampliada() && !mosaicoCheio()); }
+  if (e.key === 'Escape' && !e.repeat) { if (ampliada()) ampliar(null); else if (mosaicoCheio()) encherMosaico(false); } });
 
 async function carregar() {
   const cams = await (await fetch('/api/cameras')).json();
@@ -353,10 +371,13 @@ async function carregar() {
 function linha(c) {
   const f = document.createElement('fieldset'); f.dataset.id = c.id;
   f.innerHTML = `<label>Nome<input name="nome" required maxlength="40"></label><label>IP na rede da casa<input name="ip" required placeholder="192.168.1.50"></label>
-    <label>Tipo<select name="familia"><option value="uniview">Guard Home</option><option value="xiongmai">VMS (Xiongmai)</option></select></label>
-    <label>Usuário<input name="usuario" required autocomplete="off"></label><label>Senha<input name="senha" type="password" autocomplete="new-password"></label><label class="ver"><input type="checkbox" class="mostrar">Mostrar senha</label><label class="ver"><input type="checkbox" class="sempre">Gravar continuamente</label><button type="button">Remover</button>`;
-  for (const k of ['nome', 'ip', 'familia', 'usuario']) if (c[k]) $(`[name=${k}]`, f).value = c[k];
+    <label>Tipo<select name="familia"><option value="uniview">Guard Home</option><option value="xiongmai">VMS (Xiongmai)</option><option value="outra">Outra marca (ONVIF)</option></select></label>
+    <label>Usuário<input name="usuario" required autocomplete="off"></label><label>Senha<input name="senha" type="password" autocomplete="new-password"></label><label class="campo-outra">Endereço do vídeo principal (opcional: vazio, o programa pergunta à câmera)<input name="principal" maxlength="500" autocomplete="off" spellcheck="false" placeholder="rtsp://192.168.1.50:554/…"></label><label class="campo-outra">Endereço do vídeo secundário, usado no mosaico (opcional)<input name="secundario" maxlength="500" autocomplete="off" spellcheck="false"></label><label class="ver"><input type="checkbox" class="mostrar">Mostrar senha</label><label class="ver"><input type="checkbox" class="sempre">Gravar continuamente</label><button type="button">Remover</button>`;
+  for (const k of ['nome', 'ip', 'familia', 'usuario', 'principal', 'secundario']) if (c[k]) $(`[name=${k}]`, f).value = c[k];
   f.dataset.porta = c.porta || 554;
+  const tipo = $('[name=familia]', f);
+  tipo.onchange = () => { for (const l of f.querySelectorAll('.campo-outra')) l.hidden = tipo.value !== 'outra'; };
+  tipo.onchange();
   if (c.temSenha) $('[name=senha]', f).placeholder = 'já guardada';
   $('.mostrar', f).onchange = (e) => { $('[name=senha]', f).type = e.target.checked ? 'text' : 'password'; };
   $('button', f).onclick = () => f.remove();
@@ -391,8 +412,8 @@ $('#buscar').onclick = async () => {
 };
 function itemAchado(a) {
   const li = document.createElement('li'), d = document.createElement('span'), b = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Adicionar' });
-  const tipo = { uniview: 'Guard Home', xiongmai: 'VMS (Xiongmai)' }[a.familia];
-  d.append(a.nome || 'Câmera sem nome', Object.assign(document.createElement('small'), { textContent: `${a.ip}, tipo ${tipo}${a.certo ? '' : ' (provável)'}` }));
+  const tipo = { uniview: 'Guard Home', xiongmai: 'VMS (Xiongmai)', outra: 'Outra marca (ONVIF)' }[a.familia];
+  d.append(a.nome || 'Câmera sem nome', Object.assign(document.createElement('small'), { textContent: `${a.ip}, tipo ${tipo}${a.certo || a.familia === 'outra' ? '' : ' (provável)'}` }));
   const marcar = () => { b.disabled = true; b.textContent = 'No cadastro'; };
   if ([...document.querySelectorAll('fieldset [name=ip]')].some((i) => i.value.trim() === a.ip)) marcar();
   b.onclick = () => {

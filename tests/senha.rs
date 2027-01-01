@@ -32,7 +32,7 @@ async fn senha_recusada_nao_e_repetida() {
             });
         }
     });
-    let cam = Camera { id: 1, nome: "Teste".into(), ip: "127.0.0.1".parse().unwrap(), porta, usuario: "ver".into(), familia: Familia::Uniview };
+    let cam = Camera { id: 1, nome: "Teste".into(), ip: "127.0.0.1".parse().unwrap(), porta, usuario: "ver".into(), familia: Familia::Uniview, principal: String::new(), secundario: String::new() };
     let fila = Arc::new(Fila::default());
     tokio::time::timeout(Duration::from_secs(5), manter(cam, Fluxo::Secundario, "segredo".into(), fila.clone())).await.expect("deveria parar");
     assert_eq!(tentativas.load(Ordering::SeqCst), 1);

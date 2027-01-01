@@ -10,6 +10,11 @@ use tokio::time::timeout;
 
 const LIMITE: Duration = Duration::from_secs(5);
 const MAX_RESPOSTA: u64 = 1 << 20;
+/// Portas usuais do ONVIF, que variam com a marca.
+pub const PORTAS: [u16; 5] = [80, 8000, 2020, 8080, 8899];
+
+const CAPACIDADES: &str = "<GetCapabilities xmlns=\"http://www.onvif.org/ver10/device/wsdl\"><Category>All</Category></GetCapabilities>";
+const PERFIS: &str = "<GetProfiles xmlns=\"http://www.onvif.org/ver10/media/wsdl\"/>";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Erro {
@@ -100,6 +105,33 @@ fn descobrir_perfil(doc: &Document) -> Option<String> {
     perfil.attribute("token").map(str::to_string)
 }
 
+/// Perfis de vídeo para a tela cheia (o maior) e para o mosaico (o menor que ainda serve).
+fn escolher_perfis(doc: &Document) -> Option<(String, String)> {
+    let mut lista = vec![];
+    let mut origem = None;
+    for p in doc.descendants().filter(|n| n.tag_name().name() == "Profiles") {
+        let Some(token) = p.attribute("token") else { continue };
+        let video = achar(p, "VideoEncoderConfiguration");
+        if video.and_then(|v| texto(v, "Encoding")).is_some_and(|e| matches!(e.to_ascii_uppercase().as_str(), "JPEG" | "MPEG4")) {
+            continue;
+        }
+        // Um gravador ou uma câmera de duas lentes lista várias imagens: fica com a primeira.
+        let desta = texto(p, "SourceToken");
+        if *origem.get_or_insert(desta) != desta {
+            continue;
+        }
+        let lado = |nome| video.and_then(|v| texto(v, nome)?.parse::<u64>().ok()).unwrap_or(0);
+        lista.push((token.to_string(), lado("Width") * lado("Height")));
+    }
+    let sem_tamanho = lista.iter().any(|(_, t)| *t == 0);
+    if !sem_tamanho {
+        lista.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
+    }
+    let principal = lista.first()?.0.clone();
+    let secundario = if sem_tamanho { lista.get(1) } else { lista.iter().rfind(|(_, t)| *t >= 320 * 180) };
+    Some((principal.clone(), secundario.map_or(principal, |s| s.0.clone())))
+}
+
 impl Onvif {
     pub fn novo(ip: Ipv4Addr, usuario: &str, senha: &str) -> Self {
         Self { ip, usuario: usuario.into(), senha: senha.into(), diferenca: 0 }
@@ -107,11 +139,53 @@ impl Onvif {
 
     /// `None`: a câmera não oferece PTZ.
     pub async fn consultar(&mut self, portas: &[u16]) -> Result<Option<Alvo>, Erro> {
+        let raiz = self.achar_servico(portas).await?;
+        self.consultar_servicos(&raiz).await
+    }
+
+    /// Endereços do vídeo principal e do secundário, com o IP cadastrado e sem login.
+    pub async fn videos(&mut self, portas: &[u16]) -> Result<[url::Url; 2], Erro> {
+        let raiz = self.achar_servico(portas).await?;
+        let x = self.pedir(&raiz, CAPACIDADES, true).await?;
+        let d = Document::parse(&x).map_err(|_| Erro::Resposta)?;
+        let midia = achar(d.root(), "Media").and_then(|n| texto(n, "XAddr")).and_then(servico).ok_or(Erro::Resposta)?;
+        let x = self.pedir(&midia, PERFIS, true).await?;
+        let (principal, secundario) = escolher_perfis(&Document::parse(&x).map_err(|_| Erro::Resposta)?).ok_or(Erro::Resposta)?;
+        let p = self.video(&midia, &principal).await?;
+        // Sem o secundário, o mosaico usa o principal.
+        let s = if secundario == principal { p.clone() } else { self.video(&midia, &secundario).await.unwrap_or_else(|_| p.clone()) };
+        Ok([p, s])
+    }
+
+    async fn video(&self, midia: &(u16, String), perfil: &str) -> Result<url::Url, Erro> {
+        let corpo = format!(
+            "<GetStreamUri xmlns=\"http://www.onvif.org/ver10/media/wsdl\"><StreamSetup><Stream xmlns=\"http://www.onvif.org/ver10/schema\">RTP-Unicast</Stream><Transport xmlns=\"http://www.onvif.org/ver10/schema\"><Protocol>RTSP</Protocol></Transport></StreamSetup><ProfileToken>{}</ProfileToken></GetStreamUri>",
+            escapar(perfil)
+        );
+        let x = self.pedir(midia, &corpo, true).await?;
+        let d = Document::parse(&x).map_err(|_| Erro::Resposta)?;
+        let mut u = texto(d.root(), "Uri").and_then(|t| url::Url::parse(t).ok()).filter(|u| u.scheme() == "rtsp").ok_or(Erro::Resposta)?;
+        // Como nos serviços, o IP informado é ignorado: a senha só vai para a câmera cadastrada.
+        u.set_ip_host(self.ip.into()).map_err(|_| Erro::Resposta)?;
+        let _ = (u.set_username(""), u.set_password(None));
+        Ok(u)
+    }
+
+    async fn achar_servico(&mut self, portas: &[u16]) -> Result<(u16, String), Erro> {
         let mut ultimo = Erro::SemResposta;
         for porta in portas {
+            // Porta fechada ou filtrada não pode gastar o tempo das outras.
+            if !matches!(timeout(Duration::from_secs(1), TcpStream::connect((self.ip, *porta))).await, Ok(Ok(_))) {
+                continue;
+            }
             let raiz = (*porta, "/onvif/device_service".to_string());
             let hora_xml = match self.pedir(&raiz, "<GetSystemDateAndTime xmlns=\"http://www.onvif.org/ver10/device/wsdl\"/>", false).await {
-                Ok(x) => x,
+                Ok(x) if x.contains("DateTime") || x.contains("DateAndTime") => x,
+                // Outro serviço atende nesta porta, como a página da câmera.
+                Ok(_) => {
+                    ultimo = Erro::Resposta;
+                    continue;
+                }
                 // Há quem exija login até para a hora; segue com a do computador.
                 Err(Erro::Recusado) => String::new(),
                 Err(e) => {
@@ -122,21 +196,19 @@ impl Onvif {
             if let Some(h) = Document::parse(&hora_xml).ok().and_then(|d| hora(&d)) {
                 self.diferenca = h - agora();
             }
-            return self.consultar_servicos(&raiz).await;
+            return Ok(raiz);
         }
         Err(ultimo)
     }
 
     async fn consultar_servicos(&self, raiz: &(u16, String)) -> Result<Option<Alvo>, Erro> {
-        let x = self
-            .pedir(raiz, "<GetCapabilities xmlns=\"http://www.onvif.org/ver10/device/wsdl\"><Category>All</Category></GetCapabilities>", true)
-            .await?;
+        let x = self.pedir(raiz, CAPACIDADES, true).await?;
         let d = Document::parse(&x).map_err(|_| Erro::Resposta)?;
         let endereco = |nome| achar(d.root(), nome).and_then(|n| texto(n, "XAddr")).and_then(servico);
         let Some(ptz) = endereco("PTZ") else { return Ok(None) };
         let midia = endereco("Media").ok_or(Erro::Resposta)?;
 
-        let x = self.pedir(&midia, "<GetProfiles xmlns=\"http://www.onvif.org/ver10/media/wsdl\"/>", true).await?;
+        let x = self.pedir(&midia, PERFIS, true).await?;
         let Some(perfil) = descobrir_perfil(&Document::parse(&x).map_err(|_| Erro::Resposta)?) else { return Ok(None) };
 
         // Alguns modelos não respondem GetNodes; nesse caso, oferece tudo e a câmera ignora o que não tem.
@@ -295,6 +367,20 @@ mod testes {
         assert_eq!(servico("http://10.0.0.9:8899/onvif/ptz"), Some((8899, "/onvif/ptz".into())));
         assert_eq!(servico("http://10.0.0.9/onvif/ptz"), Some((80, "/onvif/ptz".into())));
         assert_eq!(servico("ftp://x/"), None);
+    }
+
+    #[test]
+    fn escolhe_o_maior_e_o_menor_video_da_mesma_lente() {
+        let p = |t: &str, lente: &str, cod: &str, l: u32, a: u32| {
+            format!("<Profiles token=\"{t}\"><S><SourceToken>{lente}</SourceToken></S><VideoEncoderConfiguration><Encoding>{cod}</Encoding><Resolution><Width>{l}</Width><Height>{a}</Height></Resolution></VideoEncoderConfiguration></Profiles>")
+        };
+        let escolher = |x: String| escolher_perfis(&Document::parse(&format!("<R>{x}</R>")).unwrap());
+        let dois = |a: &str, b: &str| Some((a.to_string(), b.to_string()));
+        let x = p("foto", "1", "JPEG", 3840, 2160) + &p("sub", "1", "H264", 640, 360) + &p("min", "1", "H264", 160, 120) + &p("main", "1", "H265", 2560, 1440) + &p("outra", "2", "H264", 3840, 2160);
+        assert_eq!(escolher(x), dois("main", "sub"));
+        assert_eq!(escolher(p("so", "1", "H264", 1280, 720)), dois("so", "so"));
+        assert_eq!(escolher("<Profiles token=\"a\"/><Profiles token=\"b\"/><Profiles token=\"c\"/>".into()), dois("a", "b"));
+        assert_eq!(escolher(String::new()), None);
     }
 
     #[test]

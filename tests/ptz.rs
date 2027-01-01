@@ -62,6 +62,8 @@ async fn onvif_falso(com_ptz: bool, http: bool) -> (u16, Visto) {
                     (200, format!("<Capabilities><Media><XAddr>http://10.1.1.1:{porta}/m</XAddr></Media>{ptz}</Capabilities>"))
                 } else if x.contains("GetProfiles") {
                     (200, "<R><Profiles token=\"a\"/><Profiles token=\"b\"><PTZConfiguration/></Profiles></R>".to_string())
+                } else if x.contains("GetStreamUri") {
+                    (200, format!("<R><MediaUri><Uri>rtsp://u:s@10.1.1.1:8554/{}?a=1&amp;b=2</Uri></MediaUri></R>", entre(x, "<ProfileToken>", "<")))
                 } else if x.contains("GetNodes") {
                     (200, "<N><ContinuousPanTiltVelocitySpace/></N>".to_string())
                 } else {
@@ -104,7 +106,7 @@ async fn dvrip_falso() -> (u16, Visto) {
 }
 
 fn ptz(senha: &str, onvif: u16, dvrip: Option<u16>) -> Ptz {
-    let cam = Camera { id: 1, nome: "x".into(), ip: "127.0.0.1".parse().unwrap(), porta: 554, usuario: "ver".into(), familia: Familia::Uniview };
+    let cam = Camera { id: 1, nome: "x".into(), ip: "127.0.0.1".parse().unwrap(), porta: 554, usuario: "ver".into(), familia: Familia::Uniview, principal: String::new(), secundario: String::new() };
     Ptz::com_portas(cam, senha.into(), Portas { onvif: vec![onvif], dvrip })
 }
 
@@ -174,4 +176,17 @@ async fn sem_onvif_usa_o_protocolo_do_vms() {
     p.mover(PARADO).await.unwrap();
     ms(400).await;
     assert_eq!(*visto.lock().unwrap(), ["login", "DirectionRight 65535", "DirectionRight -1", "DirectionUp 65535", "DirectionUp -1"]);
+}
+
+#[tokio::test]
+async fn camera_informa_os_enderecos_do_video() {
+    let ip = "127.0.0.1".parse().unwrap();
+    for http in [false, true] {
+        let (porta, _) = onvif_falso(false, http).await;
+        // A primeira porta está fechada.
+        let v = digivigcam::onvif::Onvif::novo(ip, "ver", "se&gredo").videos(&[1, porta]).await.unwrap();
+        assert_eq!(v.map(String::from), ["rtsp://127.0.0.1:8554/a?a=1&b=2", "rtsp://127.0.0.1:8554/b?a=1&b=2"]);
+        let r = digivigcam::onvif::Onvif::novo(ip, "ver", "errada").videos(&[porta]).await;
+        assert_eq!(r, Err(digivigcam::onvif::Erro::Recusado));
+    }
 }

@@ -68,6 +68,7 @@ impl Ptz {
     pub fn novo(cam: Camera, senha: String) -> Self {
         let portas = match cam.familia {
             Familia::Uniview => Portas { onvif: vec![80, 8899], dvrip: None },
+            Familia::Outra => Portas { onvif: crate::onvif::PORTAS.to_vec(), dvrip: None },
             Familia::Xiongmai => Portas { onvif: vec![8899], dvrip: Some(34567) },
         };
         Self::com_portas(cam, senha, portas)

@@ -1,5 +1,6 @@
 //! Recebe o vídeo por RTSP, sem recodificar, e o entrega à tela com o menor atraso possível.
 use crate::config::{Camera, Fluxo};
+use crate::onvif::{Erro, Onvif, PORTAS};
 use bytes::{BufMut, Bytes, BytesMut};
 use futures_util::StreamExt;
 use retina::client::{Credentials, Demuxed, InitialTimestampPolicy, PlayOptions, Session, SessionOptions, SetupOptions, Transport};
@@ -10,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::timeout;
+use url::Url;
 
 /// Quadros que esperam pela tela. Passou disso, ela está atrasada: descarta e recomeça no próximo quadro-chave.
 const MAX_NA_FILA: usize = 60;
@@ -270,12 +272,48 @@ fn tecnico(e: &retina::Error) -> String {
     }
 }
 
+type Achado = (Camera, String, [Url; 2]);
+/// Endereços que as câmeras informaram por ONVIF. Ficam só na memória, porque podem conter a senha.
+static ACHADOS: Mutex<Vec<Achado>> = Mutex::new(Vec::new());
+
+fn achados() -> std::sync::MutexGuard<'static, Vec<Achado>> {
+    ACHADOS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// O endereço do cadastro ou, se não houver, o que a câmera informa.
+async fn endereco(cam: &Camera, fluxo: Fluxo, senha: &str) -> Result<Url, Falha> {
+    if !cam.sem_endereco() {
+        return cam.endereco(fluxo, senha).map_err(|_| Falha::Outra("Endereço inválido."));
+    }
+    let n = usize::from(fluxo == Fluxo::Secundario);
+    if let Some(a) = achados().iter().find(|a| a.0 == *cam && a.1 == senha) {
+        return Ok(a.2[n].clone());
+    }
+    let urls = Onvif::novo(cam.ip, &cam.usuario, senha).videos(&PORTAS).await.map_err(|e| match e {
+        Erro::Recusado => Falha::Parar(format!(
+            "A câmera recusou o usuário “{}” ou a senha dele na consulta ONVIF. Algumas marcas exigem um usuário próprio para ONVIF.\nCorrija em Câmeras ou digite lá o endereço do vídeo.",
+            cam.usuario
+        )),
+        Erro::SemResposta => Falha::Outra("A câmera não respondeu por ONVIF. Confira se ela está ligada e com ONVIF ativado, ou digite o endereço do vídeo em Câmeras."),
+        Erro::Resposta => Falha::Outra("A câmera não informou o endereço do vídeo. Digite-o em Câmeras."),
+    })?;
+    let url = urls[n].clone();
+    let mut a = achados();
+    a.retain(|a| a.0.id != cam.id);
+    a.push((cam.clone(), senha.to_string(), urls));
+    Ok(url)
+}
+
 pub(crate) async fn abrir(cam: &Camera, fluxo: Fluxo, senha: &str, transporte: Transport) -> Result<Demuxed, Falha> {
-    let url = cam.endereco(fluxo, senha).map_err(|_| Falha::Outra("Endereço inválido."))?;
+    let url = endereco(cam, fluxo, senha).await?;
     let opcoes = SessionOptions::default()
         .creds(Some(Credentials { username: cam.usuario.clone(), password: senha.to_string() }))
         .user_agent("DigiVigCam".into());
-    let mut s = Session::describe(url, opcoes).await.map_err(|e| traduzir(&e, true, &cam.usuario))?;
+    let mut s = Session::describe(url, opcoes).await.map_err(|e| {
+        // O endereço informado pode ter mudado: na próxima vez, pergunta de novo.
+        achados().retain(|a| a.0.id != cam.id);
+        traduzir(&e, true, &cam.usuario)
+    })?;
     let i = s
         .streams()
         .iter()

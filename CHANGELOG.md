@@ -2,6 +2,13 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.9.0 (2027-01-01)
+
+- Novo: **mosaico em tela cheia**, pelo botão **Tela cheia** ou pela tecla F11. Clicar numa câmera abre só ela; Esc volta ao mosaico em tela cheia e, nele, Esc ou F11 volta à janela.
+- Novo: no mosaico, um **ponto vermelho** no canto inferior direito marca as câmeras que estão gravando, também com os controles ocultos.
+- Novo: câmeras de **outras marcas**. No tipo "Outra marca (ONVIF)", o programa pergunta à câmera o endereço do vídeo; se ela não responder, dá para digitar o endereço RTSP. Uma senha que faça parte do endereço não é gravada no arquivo de cadastro.
+- A busca na rede passa a indicar "Outra marca (ONVIF)" para câmeras que só respondem ao padrão comum, em vez de supor que são do Guard Home.
+
 ## 0.8.1 (2027-01-01)
 
 - No mosaico, como na tela cheia, nome, Gravar, a indicação de gravação contínua e o botão de tela cheia aparecem ao mexer o mouse e somem 3 segundos depois que ele para. Avisos de falha continuam visíveis.

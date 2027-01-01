@@ -58,7 +58,7 @@ fn ler_onvif(ip: Ipv4Addr, b: &[u8]) -> Option<Achada> {
         (n, h) => n.or(h).unwrap_or_default(),
     };
     let xiongmai = campo("XAddrs").split_whitespace().filter_map(|x| url::Url::parse(x).ok()).any(|u| u.port() == Some(ONVIF_XIONGMAI));
-    Some(Achada { ip, nome, familia: if xiongmai { Familia::Xiongmai } else { Familia::Uniview }, certo: false })
+    Some(Achada { ip, nome, familia: if xiongmai { Familia::Xiongmai } else { Familia::Outra }, certo: false })
 }
 
 fn ler_vms(ip: Ipv4Addr, b: &[u8]) -> Option<Achada> {
@@ -195,7 +195,7 @@ mod testes {
     #[test]
     fn so_cameras_entram() {
         let a = ler_onvif(IP, &onvif("dn:NetworkVideoTransmitter", "onvif://www.onvif.org/name/Cam%20A onvif://www.onvif.org/hardware/X1", 80)).unwrap();
-        assert_eq!((a.nome.as_str(), a.familia, a.certo), ("Cam A X1", Familia::Uniview, false));
+        assert_eq!((a.nome.as_str(), a.familia, a.certo), ("Cam A X1", Familia::Outra, false));
         assert_eq!(ler_onvif(IP, &onvif("dn:NetworkVideoTransmitter", "", 8899)).unwrap().familia, Familia::Xiongmai);
         assert_eq!(ler_onvif(IP, &onvif("wsdp:Device pub:Computer", "", 5357)), None);
         assert_eq!(ler_vms(IP, &pergunta_vms()), None);
