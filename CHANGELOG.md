@@ -2,6 +2,10 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.8.1 (2027-01-01)
+
+- No mosaico, como na tela cheia, nome, Gravar, a indicação de gravação contínua e o botão de tela cheia aparecem ao mexer o mouse e somem 3 segundos depois que ele para. Avisos de falha continuam visíveis.
+
 ## 0.8.0 (2027-01-01)
 
 - Novo: fechar a janela no X deixa o programa rodando na **bandeja do sistema**, perto do relógio, e as gravações continuam. Duplo clique no ícone reabre a janela; botão direito → **Sair** encerra de fato. Com a janela oculta, o vídeo ao vivo para, para poupar o computador e a rede.
