@@ -2,6 +2,11 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## Próxima versão
+
+- Em tela cheia, a imagem fica limpa: nome, Gravar, movimento e o botão de sair aparecem ao mexer o mouse e somem 3 segundos depois que ele para. Setas, +, −, G e Esc funcionam com tudo oculto. Avisos de falha continuam visíveis.
+- Corrigido: câmera que só cai no mosaico. Depois de quatro quedas seguidas do vídeo secundário, o mosaico passa a usar o vídeo principal dela, que exige um pouco mais do computador.
+
 ## 0.7.1 (2027-01-01)
 
 - Corrigido: um pacote de vídeo com defeito derrubava a conexão, e a câmera ficava caindo e voltando. Agora ele é ignorado e o vídeo segue.

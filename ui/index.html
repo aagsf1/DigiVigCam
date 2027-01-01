@@ -36,6 +36,8 @@
   body.foco #ptz.ativo { display:block } #ptz div { display:grid; grid-template-columns:repeat(3,1fr); gap:4px } #ptz div + div { grid-template-columns:1fr 1fr; margin-top:4px } #ptz [hidden] { display:none !important }
   #ptz button { padding:0; height:42px; font-size:19px; background:#1a2023cc; touch-action:none; user-select:none } #ptz button.andando { background:var(--destaque); color:#08211c } #ptz #ritmo { width:100%; height:32px; margin-top:4px; font-size:13px }
   #ptz p { margin:0; font-size:13px; color:var(--alerta) } #ptz p:empty { display:none } #ptz div:not([hidden]) ~ p { margin-top:6px }
+  body.foco .cam .toque:focus-visible { outline:none } body.foco.limpa { cursor:none } body.foco.limpa .toque { cursor:none } body.foco.limpa :is(.gravar, .continua, .ampliar, .nome, #ptz) { opacity:0 !important; pointer-events:none }
+  .cam :is(.gravar, .continua, .ampliar, .nome), #ptz { transition:opacity .2s }
   #vazio { margin:auto; text-align:center; color:var(--fraco) }
   dialog { width:min(820px,94vw); max-height:90vh; background:var(--fundo); color:var(--texto); border:1px solid var(--borda); border-radius:10px; padding:20px } dialog::backdrop { background:#000a }
   fieldset { border:1px solid var(--borda); border-radius:8px; margin:0 0 12px; padding:12px; display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:10px; align-items:end }
@@ -226,6 +228,7 @@ function ampliar(tela) {
   if (tela) { tela.el.classList.add('ampliada'); tela.toque.title = 'Voltar ao mosaico (Esc)'; post(`/api/fluxo/${tela.cam.id}/principal`); }
   document.body.classList.toggle('foco', !!tela);
   mostrarPtz(tela);
+  revelar();
   window.ipc?.postMessage(tela ? 'tela-cheia' : 'janela');
 }
 async function atualizarGravacao() {
@@ -240,10 +243,24 @@ async function alternarGravacao(tela) {
 }
 setInterval(() => { if (telas.length) atualizarGravacao(); }, 1000);
 $('#pasta').onclick = () => window.ipc?.postMessage('gravacoes');
+// Em tela cheia, a imagem fica limpa: os controles surgem ao mexer o mouse e somem 3 s depois que ele para.
+let relogioLimpa = null, mouse = '';
+function revelar() {
+  document.body.classList.remove('limpa');
+  clearTimeout(relogioLimpa);
+  if (ampliada()) relogioLimpa = setTimeout(() => { if (andando?.mouse) revelar(); else document.body.classList.add('limpa'); }, 3000);
+}
+addEventListener('pointermove', (e) => {
+  // O navegador repete o evento com o mouse parado quando algo muda embaixo dele.
+  const p = e.clientX + ',' + e.clientY;
+  if (p !== mouse) { mouse = p; revelar(); }
+});
+addEventListener('pointerdown', revelar);
+addEventListener('keydown', (e) => { if (e.key === 'Tab') revelar(); });
 // Movimento da câmera. Enquanto o botão está apertado, a tela confirma a cada 300 ms; se ela sumir, o programa para a câmera.
 const ritmos = [['lenta', 20], ['média', 50], ['rápida', 100]];
 let ritmo = 0, andando = null, envio = Promise.resolve();
-const avisarPtz = (t) => { $('#ptz p').textContent = t; };
+const avisarPtz = (t) => { $('#ptz p').textContent = t; if (t) revelar(); };
 function mandarPtz(id, v) {
   // Um de cada vez: uma confirmação atrasada não pode chegar depois da parada.
   envio = envio.then(() => post(`/api/ptz/${id}/${v.join('/')}`)).then(async (r) => { if (!r.ok && ampliada()?.cam.id === id) avisarPtz((await r.json()).erro); }).catch(() => {});
@@ -258,13 +275,13 @@ async function mostrarPtz(tela) {
   $('#direcoes').hidden = !r.move; $('#zoom').hidden = !r.zoom; $('#ritmo').hidden = !r.move && !r.zoom;
   avisarPtz(r.motivo || ''); $('#ptz').classList.add('ativo');
 }
-function apertarPtz(botao) {
+function apertarPtz(botao, mouse) {
   const tela = ampliada();
   if (!tela || !$('#ptz').classList.contains('ativo') || botao.parentElement.hidden) return;
   soltarPtz(); avisarPtz('');
   const id = tela.cam.id, v = botao.dataset.v.split(',').map((n) => n * ritmos[ritmo][1]);
   botao.classList.add('andando');
-  andando = { id, botao, relogio: setInterval(() => mandarPtz(id, v), 300) };
+  andando = { id, botao, mouse, relogio: setInterval(() => mandarPtz(id, v), 300) };
   mandarPtz(id, v);
 }
 function soltarPtz() {
@@ -275,7 +292,7 @@ function soltarPtz() {
   setTimeout(() => { if (!andando) mandarPtz(id, [0, 0, 0]); }, 1500); // traz a falha de um toque curto, se houve
 }
 for (const b of document.querySelectorAll('#ptz [data-v]')) {
-  b.onpointerdown = (e) => { if (e.button === 0) { b.setPointerCapture(e.pointerId); apertarPtz(b); } };
+  b.onpointerdown = (e) => { if (e.button === 0) { b.setPointerCapture(e.pointerId); apertarPtz(b, true); } };
   b.onpointerup = b.onpointercancel = b.onlostpointercapture = soltarPtz;
   b.oncontextmenu = (e) => e.preventDefault();
   b.onclick = (e) => { if (e.detail === 0) { apertarPtz(b); setTimeout(soltarPtz, 250); } }; // Enter ou espaço

@@ -19,6 +19,9 @@ const LIMITE_SEM_VIDEO: Duration = Duration::from_secs(10);
 /// Conexão que durou isto é considerada boa.
 const ESTAVEL: Duration = Duration::from_secs(30);
 
+/// Conexões curtas seguidas até desistir do vídeo secundário.
+const QUEDAS_DO_SECUNDARIO: u32 = 4;
+
 const TIPO_FORMATO: u8 = 0;
 const TIPO_QUADRO: u8 = 1;
 const TIPO_ESTADO: u8 = 2;
@@ -49,6 +52,8 @@ pub struct Fila {
     aviso: Notify,
     aceito: AtomicBool,
     consultas: AtomicU32,
+    /// O vídeo secundário desta câmera não se sustenta: o mosaico passa a usar o principal.
+    so_principal: AtomicBool,
 }
 
 impl Fila {
@@ -78,14 +83,15 @@ impl Fila {
         self.aceito.load(Ordering::Relaxed)
     }
 
-    /// A consulta abre outra conexão, e há câmeras que aceitam poucas: basta uma resposta, em até três tentativas.
+    /// A consulta abre outra conexão, e há câmeras que aceitam poucas: basta uma resposta, em até duas tentativas.
     fn falta_proporcao(&self) -> bool {
-        self.com(|i| i.proporcao.is_none()) && self.consultas.fetch_add(1, Ordering::Relaxed) < 3
+        self.com(|i| i.proporcao.is_none()) && self.consultas.fetch_add(1, Ordering::Relaxed) < 2
     }
 
     pub fn marcar_login(&self, aceito: bool) {
         if !aceito {
             self.consultas.store(0, Ordering::Relaxed);
+            self.so_principal.store(false, Ordering::Relaxed);
             self.com(|i| i.proporcao = None);
         }
         self.aceito.store(aceito, Ordering::Relaxed);
@@ -366,11 +372,12 @@ async fn conectar(cam: &Camera, fluxo: Fluxo, senha: &str, fila: &Arc<Fila>) -> 
 /// Mantém a câmera conectada, reconectando com espera crescente. Só termina se o login for recusado.
 pub async fn manter(cam: Camera, fluxo: Fluxo, senha: String, fila: Arc<Fila>) {
     let mut espera = 1;
+    let mut curtas = 0;
     // Só na primeira vez: depois, o motivo da falha fica na tela até a imagem voltar.
     fila.estado("conectando", "Conectando…");
     loop {
         let inicio = tokio::time::Instant::now();
-        let (recebeu, falha) = conectar(&cam, fluxo, &senha, &fila).await;
+        let (recebeu, falha) = conectar(&cam, if fila.so_principal.load(Ordering::Relaxed) { Fluxo::Principal } else { fluxo }, &senha, &fila).await;
         match falha {
             Falha::Parar(texto) => {
                 fila.estado("senha", &texto);
@@ -381,6 +388,13 @@ pub async fn manter(cam: Camera, fluxo: Fluxo, senha: String, fila: Arc<Fila>) {
         // Quem cai logo depois de conectar também espera cada vez mais, só que com um teto menor.
         if recebeu && inicio.elapsed() > ESTAVEL {
             espera = 1;
+            curtas = 0;
+        } else if recebeu {
+            curtas += 1;
+            // As duas primeiras podem ser efeito da consulta da proporção, que abre outra conexão.
+            if fluxo == Fluxo::Secundario && curtas >= QUEDAS_DO_SECUNDARIO {
+                fila.so_principal.store(true, Ordering::Relaxed);
+            }
         }
         tokio::time::sleep(Duration::from_secs(espera)).await;
         espera = (espera * 2).min(if recebeu { 8 } else { 30 });
