@@ -21,11 +21,12 @@ fn ativo_em(nome: &str) -> bool {
 }
 
 fn definir_em(nome: &str, ligado: bool) -> std::io::Result<()> {
-    let k = abrir(CHAVE, KEY_WRITE)?;
     if ligado {
+        // Num Windows novo, a chave pode ainda não existir.
+        let (k, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey_with_flags(CHAVE, KEY_WRITE)?;
         return k.set_value(nome, &format!("\"{}\" {ARGUMENTO}", std::env::current_exe()?.display()));
     }
-    match k.delete_value(nome) {
+    match abrir(CHAVE, KEY_WRITE).and_then(|k| k.delete_value(nome)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
