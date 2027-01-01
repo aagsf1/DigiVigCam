@@ -1,5 +1,5 @@
 //! Recebe o vídeo por RTSP, sem recodificar, e o entrega à tela com o menor atraso possível.
-use crate::config::{Camera, Fluxo};
+use crate::config::{Camera, Familia, Fluxo};
 use bytes::{BufMut, Bytes, BytesMut};
 use futures_util::StreamExt;
 use retina::client::{Credentials, Demuxed, InitialTimestampPolicy, PlayOptions, Session, SessionOptions, SetupOptions, Transport};
@@ -380,11 +380,19 @@ async fn conectar(cam: &Camera, fluxo: Fluxo, senha: &str, fila: &Arc<Fila>) -> 
 pub async fn manter(cam: Camera, fluxo: Fluxo, senha: String, fila: Arc<Fila>) {
     let mut espera = 1;
     let mut curtas = 0;
+    // Tentativas seguidas sem nenhum vídeo.
+    let mut vazias = 0;
     // Só na primeira vez: depois, o motivo da falha fica na tela até a imagem voltar.
     fila.estado("conectando", "Conectando…");
     loop {
         let inicio = tokio::time::Instant::now();
-        let (recebeu, falha) = conectar(&cam, if fila.so_principal.load(Ordering::Relaxed) { Fluxo::Principal } else { fluxo }, &senha, &fila).await;
+        // Nem toda câmera deste tipo tem o vídeo secundário: sem ele, tenta o principal, alternando os dois.
+        let sem_secundario = cam.familia == Familia::Ygtek && vazias % 2 == 1;
+        let usado = if sem_secundario || fila.so_principal.load(Ordering::Relaxed) { Fluxo::Principal } else { fluxo };
+        let (recebeu, falha) = conectar(&cam, usado, &senha, &fila).await;
+        if !recebeu {
+            vazias += 1;
+        }
         match falha {
             Falha::Parar(texto) => {
                 fila.recusado.store(true, Ordering::Relaxed);

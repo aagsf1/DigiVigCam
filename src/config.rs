@@ -13,6 +13,8 @@ pub enum Familia {
     Uniview,
     /// `/user=..&password=..&channel=1&stream=0.sdp?` (câmeras do VMS).
     Xiongmai,
+    /// `/profile0` (câmeras do CareCam, com servidor da YGTek).
+    Ygtek,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +113,10 @@ impl Camera {
                 let u = utf8_percent_encode(&self.usuario, NON_ALPHANUMERIC);
                 let s = utf8_percent_encode(senha, NON_ALPHANUMERIC);
                 format!("{base}/user={u}&password={s}&channel=1&stream={n}.sdp?")
+            }
+            Familia::Ygtek => {
+                let n = if fluxo == Fluxo::Principal { 0 } else { 1 };
+                format!("{base}/profile{n}")
             }
         };
         Url::parse(&texto).map_err(|_| "endereço inválido".into())

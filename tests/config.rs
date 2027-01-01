@@ -9,6 +9,9 @@ fn enderecos_confirmados_nas_cameras() {
     let u = cam(Familia::Uniview, "192.168.1.50");
     assert_eq!(u.endereco(Fluxo::Principal, "x").unwrap().as_str(), "rtsp://192.168.1.50:554/media/video1");
     assert_eq!(u.endereco(Fluxo::Secundario, "x").unwrap().as_str(), "rtsp://192.168.1.50:554/media/video2");
+    let y = cam(Familia::Ygtek, "192.168.1.52");
+    assert_eq!(y.endereco(Fluxo::Principal, "a").unwrap().as_str(), "rtsp://192.168.1.52:554/profile0");
+    assert_eq!(y.endereco(Fluxo::Secundario, "a").unwrap().as_str(), "rtsp://192.168.1.52:554/profile1");
     let x = cam(Familia::Xiongmai, "192.168.1.51");
     assert_eq!(
         x.endereco(Fluxo::Secundario, "a@&#1").unwrap().as_str(),

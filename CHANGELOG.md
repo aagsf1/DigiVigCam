@@ -2,6 +2,12 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.8.3 (2027-01-01)
+
+Feita a partir da 0.8.2, com uma única mudança.
+
+- Novo: tipo **CareCam (YGTek)**, para câmeras com vídeo em `/profile0` e `/profile1`. Se o vídeo secundário não abrir, o mosaico usa o principal. O programa ainda não move este tipo de câmera.
+
 ## 0.8.2 (2027-01-01)
 
 Versão de teste, feita a partir da 0.8.1 com uma única mudança, depois que o Kaspersky barrou a 0.9.0.

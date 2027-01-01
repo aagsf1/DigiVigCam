@@ -367,7 +367,7 @@ async function carregar() {
 function linha(c) {
   const f = document.createElement('fieldset'); f.dataset.id = c.id;
   f.innerHTML = `<label>Nome<input name="nome" required maxlength="40"></label><label>IP na rede da casa<input name="ip" required placeholder="192.168.1.50"></label>
-    <label>Tipo<select name="familia"><option value="uniview">Guard Home</option><option value="xiongmai">VMS (Xiongmai)</option></select></label>
+    <label>Tipo<select name="familia"><option value="uniview">Guard Home</option><option value="xiongmai">VMS (Xiongmai)</option><option value="ygtek">CareCam (YGTek)</option></select></label>
     <label>Usuário<input name="usuario" required autocomplete="off"></label><label>Senha<input name="senha" type="password" autocomplete="new-password"></label><label class="ver"><input type="checkbox" class="mostrar">Mostrar senha</label><label class="ver"><input type="checkbox" class="sempre">Gravar continuamente</label><button type="button">Remover</button>`;
   for (const k of ['nome', 'ip', 'familia', 'usuario']) if (c[k]) $(`[name=${k}]`, f).value = c[k];
   f.dataset.porta = c.porta || 554;

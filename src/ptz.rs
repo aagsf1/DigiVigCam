@@ -68,6 +68,7 @@ impl Ptz {
     pub fn novo(cam: Camera, senha: String) -> Self {
         let portas = match cam.familia {
             Familia::Uniview => Portas { onvif: vec![80, 8899], dvrip: None },
+            Familia::Ygtek => Portas { onvif: vec![], dvrip: None },
             Familia::Xiongmai => Portas { onvif: vec![8899], dvrip: Some(34567) },
         };
         Self::com_portas(cam, senha, portas)
@@ -100,6 +101,9 @@ impl Ptz {
     /// Diz à tela quais controles mostrar. Pergunta à câmera uma vez só.
     pub async fn recursos(&self) -> Value {
         let mut c = self.consulta.lock().await;
+        if self.portas.onvif.is_empty() && self.portas.dvrip.is_none() {
+            return json!({ "move": false, "zoom": false, "motivo": "O programa ainda não move este tipo de câmera." });
+        }
         if c.is_none() {
             *c = Some(match self.descobrir().await {
                 Ok(Some((controle, move_se, zoom))) => {
