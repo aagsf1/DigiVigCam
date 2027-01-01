@@ -1,6 +1,6 @@
 [package]
 name = "digivigcam"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "Reúne câmeras de vigilância de fabricantes diferentes em um só programa, pela rede local."
 license = "MIT"
@@ -11,12 +11,18 @@ publish = false
 teste-janela = []
 
 [dependencies]
+base64 = "0.22"
 bytes = "1"
 futures-util = { version = "0.3", default-features = false }
+http-auth = "0.1"
+md-5 = "0.10"
 percent-encoding = "2"
+rand = "0.8"
 retina = "0.4.23"
+roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha1 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
 url = "2"
 

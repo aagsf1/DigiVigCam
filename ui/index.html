@@ -27,6 +27,10 @@
   .cam .aviso { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; background:#000a; color:var(--fraco); white-space:pre-line }
   .cam .aviso.problema { color:var(--alerta) } .cam .aviso:empty { display:none }
   body.foco header { display:none } body.foco main { padding:0; grid-template-columns:1fr !important } body.foco .cam { border:0; border-radius:0 } body.foco .cam:not(.ampliada) { display:none }
+  #ptz { display:none; position:fixed; right:12px; top:50%; transform:translateY(-50%); width:156px; padding:8px; border-radius:10px; background:#000a; opacity:.8 } #ptz:hover, #ptz:focus-within { opacity:1 }
+  body.foco #ptz.ativo { display:block } #ptz div { display:grid; grid-template-columns:repeat(3,1fr); gap:4px } #ptz div + div { grid-template-columns:1fr 1fr; margin-top:4px } #ptz [hidden] { display:none !important }
+  #ptz button { padding:0; height:42px; font-size:19px; background:#1a2023cc; touch-action:none; user-select:none } #ptz button.andando { background:var(--destaque); color:#08211c } #ptz #ritmo { width:100%; height:32px; margin-top:4px; font-size:13px }
+  #ptz p { margin:0; font-size:13px; color:var(--alerta) } #ptz p:empty { display:none } #ptz div:not([hidden]) ~ p { margin-top:6px }
   #vazio { margin:auto; text-align:center; color:var(--fraco) }
   dialog { width:min(820px,94vw); max-height:90vh; background:var(--fundo); color:var(--texto); border:1px solid var(--borda); border-radius:10px; padding:20px } dialog::backdrop { background:#000a }
   fieldset { border:1px solid var(--borda); border-radius:8px; margin:0 0 12px; padding:12px; display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:10px; align-items:end }
@@ -40,6 +44,22 @@
 <body>
 <header><h1>DigiVigCam</h1><div class="acoes"><button id="medir" aria-pressed="false" title="Tecla M">Medir atraso</button><button id="testar">Testar transmissão</button><button id="abrir">Câmeras</button></div></header>
 <main id="mosaico"></main>
+<section id="ptz" aria-label="Movimento da câmera">
+  <div id="direcoes">
+    <button type="button" data-v="-1,1,0" aria-label="Mover para cima e esquerda">↖</button>
+    <button type="button" data-v="0,1,0" aria-label="Mover para cima">↑</button>
+    <button type="button" data-v="1,1,0" aria-label="Mover para cima e direita">↗</button>
+    <button type="button" data-v="-1,0,0" aria-label="Mover para a esquerda">←</button>
+    <span></span>
+    <button type="button" data-v="1,0,0" aria-label="Mover para a direita">→</button>
+    <button type="button" data-v="-1,-1,0" aria-label="Mover para baixo e esquerda">↙</button>
+    <button type="button" data-v="0,-1,0" aria-label="Mover para baixo">↓</button>
+    <button type="button" data-v="1,-1,0" aria-label="Mover para baixo e direita">↘</button>
+  </div>
+  <div id="zoom"><button type="button" data-v="0,0,-1" aria-label="Afastar" title="Afastar (tecla −)">−</button><button type="button" data-v="0,0,1" aria-label="Aproximar" title="Aproximar (tecla +)">+</button></div>
+  <button type="button" id="ritmo" title="Velocidade do movimento"></button>
+  <p role="status"></p>
+</section>
 <dialog id="teste" aria-labelledby="titulo-teste">
   <h2 id="titulo-teste">Teste de transmissão</h2>
   <p id="andamento" role="status"></p><textarea id="resultado" readonly rows="16" aria-label="Resultado"></textarea>
@@ -171,12 +191,68 @@ class Tela {
 const post = (url, dados) => fetch(url, { method: 'POST', body: dados === undefined ? '' : JSON.stringify(dados) });
 const ampliada = () => telas.find((t) => t.el.classList.contains('ampliada'));
 function ampliar(tela) {
+  soltarPtz();
   const antes = ampliada();
   if (antes) { antes.el.classList.remove('ampliada'); antes.el.title = 'Tela cheia'; post(`/api/fluxo/${antes.cam.id}/secundario`); }
   if (tela) { tela.el.classList.add('ampliada'); tela.el.title = 'Voltar ao mosaico (Esc)'; post(`/api/fluxo/${tela.cam.id}/principal`); }
   document.body.classList.toggle('foco', !!tela);
+  mostrarPtz(tela);
   window.ipc?.postMessage(tela ? 'tela-cheia' : 'janela');
 }
+// Movimento da câmera. Enquanto o botão está apertado, a tela confirma a cada 300 ms; se ela sumir, o programa para a câmera.
+const ritmos = [['lenta', 20], ['média', 50], ['rápida', 100]];
+let ritmo = 0, andando = null, envio = Promise.resolve();
+const avisarPtz = (t) => { $('#ptz p').textContent = t; };
+function mandarPtz(id, v) {
+  // Um de cada vez: uma confirmação atrasada não pode chegar depois da parada.
+  envio = envio.then(() => post(`/api/ptz/${id}/${v.join('/')}`)).then(async (r) => { if (!r.ok && ampliada()?.cam.id === id) avisarPtz((await r.json()).erro); }).catch(() => {});
+}
+async function mostrarPtz(tela) {
+  $('#ptz').classList.remove('ativo'); avisarPtz('');
+  // Com o login do vídeo recusado, não gasta outra tentativa na câmera.
+  if (!tela || tela.estado?.estado === 'senha') return;
+  let r;
+  try { r = await (await fetch(`/api/ptz/${tela.cam.id}`)).json(); } catch { return; }
+  if (ampliada() !== tela) return;
+  $('#direcoes').hidden = !r.move; $('#zoom').hidden = !r.zoom; $('#ritmo').hidden = !r.move && !r.zoom;
+  avisarPtz(r.motivo || ''); $('#ptz').classList.add('ativo');
+}
+function apertarPtz(botao) {
+  const tela = ampliada();
+  if (!tela || !$('#ptz').classList.contains('ativo') || botao.parentElement.hidden) return;
+  soltarPtz(); avisarPtz('');
+  const id = tela.cam.id, v = botao.dataset.v.split(',').map((n) => n * ritmos[ritmo][1]);
+  botao.classList.add('andando');
+  andando = { id, botao, relogio: setInterval(() => mandarPtz(id, v), 300) };
+  mandarPtz(id, v);
+}
+function soltarPtz() {
+  if (!andando) return;
+  const { id, botao, relogio } = andando;
+  clearInterval(relogio); botao.classList.remove('andando'); andando = null;
+  mandarPtz(id, [0, 0, 0]);
+  setTimeout(() => { if (!andando) mandarPtz(id, [0, 0, 0]); }, 1500); // traz a falha de um toque curto, se houve
+}
+for (const b of document.querySelectorAll('#ptz [data-v]')) {
+  b.onpointerdown = (e) => { if (e.button === 0) { b.setPointerCapture(e.pointerId); apertarPtz(b); } };
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = soltarPtz;
+  b.oncontextmenu = (e) => e.preventDefault();
+  b.onclick = (e) => { if (e.detail === 0) { apertarPtz(b); setTimeout(soltarPtz, 250); } }; // Enter ou espaço
+}
+const mostrarRitmo = () => { $('#ritmo').textContent = 'Velocidade ' + ritmos[ritmo][0]; };
+$('#ritmo').onclick = () => { ritmo = (ritmo + 1) % ritmos.length; mostrarRitmo(); };
+mostrarRitmo();
+const teclasPtz = { ArrowUp: '0,1,0', ArrowDown: '0,-1,0', ArrowLeft: '-1,0,0', ArrowRight: '1,0,0', '+': '0,0,1', '=': '0,0,1', '-': '0,0,-1' };
+let teclaPtz = null;
+addEventListener('keydown', (e) => {
+  const v = teclasPtz[e.key];
+  if (!v || !ampliada()) return;
+  e.preventDefault();
+  if (!e.repeat) { teclaPtz = e.code; apertarPtz($(`#ptz [data-v="${v}"]`)); }
+});
+addEventListener('keyup', (e) => { if (e.code === teclaPtz) { teclaPtz = null; soltarPtz(); } });
+addEventListener('blur', soltarPtz);
+document.addEventListener('visibilitychange', () => { if (document.hidden) soltarPtz(); });
 function alternarMedidor() {
   $('#medir').setAttribute('aria-pressed', document.body.classList.toggle('medindo'));
 }

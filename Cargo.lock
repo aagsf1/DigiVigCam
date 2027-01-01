@@ -344,15 +344,21 @@ dependencies = [
 
 [[package]]
 name = "digivigcam"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
+ "base64",
  "bytes",
  "dirs",
  "futures-util",
+ "http-auth",
+ "md-5",
  "percent-encoding",
+ "rand 0.8.8",
  "retina",
+ "roxmltree",
  "serde",
  "serde_json",
+ "sha1",
  "tao",
  "tokio",
  "url",
@@ -2011,6 +2017,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "roxmltree"
+version = "0.21.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "rustc_version"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2145,6 +2160,17 @@ checksum = "d52aa42f8fdf0fed91e5ce7f23d8138441002fa31dca008acf47e6fd4721f741"
 dependencies = [
  "nodrop",
  "stable_deref_trait",
+]
+
+[[package]]
+name = "sha1"
+version = "0.10.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]

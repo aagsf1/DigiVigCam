@@ -2,8 +2,10 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
-## Próxima versão
+## 0.5.0 (2027-01-01)
 
+- Novo: **controle de movimento (PTZ)** com a câmera em tela cheia. Segure os botões na tela ou as setas do teclado para mover, e + ou − para o zoom; ao soltar, a câmera para. Se a tela deixar de responder, o programa manda parar em 1 segundo.
+- Os controles só aparecem nas câmeras que respondem ao controle de movimento. O programa usa o padrão ONVIF e, nas câmeras do VMS que não atendem por ele, o protocolo próprio delas, que não informa se há zoom.
 - Cada câmera mostra um botão de tela cheia no canto da imagem. Clicar em qualquer ponto dela continua funcionando.
 
 ## 0.4.0 (2026-12-31)

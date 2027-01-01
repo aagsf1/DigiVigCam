@@ -4,6 +4,7 @@ Reúne em um só programa para Windows câmeras de fabricantes diferentes, pela 
 
 - Mosaico ao vivo; clique numa câmera para ampliar em tela cheia, Esc para voltar.
 - O mosaico usa o vídeo secundário (mais leve); a tela cheia usa o principal.
+- Movimento (PTZ) em tela cheia: segure os botões ou as setas do teclado; + e − para o zoom. Só aparece nas câmeras que respondem a ele.
 - Tipos aceitos: câmeras do aplicativo Guard Home (`/media/video1`) e do VMS (Xiongmai).
 - As senhas ficam no Gerenciador de Credenciais do Windows, nunca no arquivo de cadastro.
 - Se a câmera recusar a senha, o programa para de tentar, para não bloquear a conta.

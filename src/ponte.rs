@@ -1,6 +1,8 @@
 //! Ponte entre a tela (HTML) e o programa. A tela faz pedidos no formato HTTP, mas nada passa pela
 //! rede: no Windows, o WebView2 os entrega direto ao programa por um protocolo próprio.
 use crate::config::{Camera, Config, Fluxo};
+use crate::onvif::Movimento;
+use crate::ptz::Ptz;
 use crate::video::{manter, Fila};
 use serde::Deserialize;
 use serde_json::json;
@@ -25,6 +27,7 @@ struct Canal {
     fila: Arc<Fila>,
     fluxo: Fluxo,
     tarefa: Option<JoinHandle<()>>,
+    ptz: Option<Arc<Ptz>>,
 }
 
 impl Drop for Canal {
@@ -79,7 +82,7 @@ impl Central {
         let c = Arc::new(Self { interno: Mutex::new(Interno { cfg, senhas, canais: HashMap::new() }), cofre, gravar, rt });
         let cams = c.trava().cfg.cameras.clone();
         for cam in cams {
-            c.ligar(&mut c.trava(), &cam, Fluxo::Secundario);
+            c.ligar(&mut c.trava(), &cam, Fluxo::Secundario, true);
         }
         c
     }
@@ -89,8 +92,12 @@ impl Central {
     }
 
     /// (Re)inicia a câmera, aproveitando a fila que a tela já lê.
-    fn ligar(&self, i: &mut Interno, cam: &Camera, fluxo: Fluxo) {
-        let fila = i.canais.remove(&cam.id).map(|c| c.fila.clone()).unwrap_or_default();
+    fn ligar(&self, i: &mut Interno, cam: &Camera, fluxo: Fluxo, login_novo: bool) {
+        let anterior = i.canais.remove(&cam.id);
+        // Trocar só o vídeo não refaz a consulta de movimento.
+        let ptz = anterior.as_ref().filter(|_| !login_novo).and_then(|c| c.ptz.clone());
+        let ptz = ptz.or_else(|| Some(Arc::new(Ptz::novo(cam.clone(), i.senhas.get(&cam.id)?.clone()))));
+        let fila = anterior.map(|c| c.fila.clone()).unwrap_or_default();
         let tarefa = match i.senhas.get(&cam.id).cloned() {
             Some(senha) => Some(self.rt.spawn(manter(cam.clone(), fluxo, senha, fila.clone()))),
             None => {
@@ -98,7 +105,7 @@ impl Central {
                 None
             }
         };
-        i.canais.insert(cam.id, Canal { fila, fluxo, tarefa });
+        i.canais.insert(cam.id, Canal { fila, fluxo, tarefa, ptz });
     }
 
     fn listar(&self) -> Resposta {
@@ -138,7 +145,7 @@ impl Central {
             }
             if !n.senha.is_empty() || !antigas.contains(&n.camera) {
                 let fluxo = i.canais.get(&n.camera.id).map_or(Fluxo::Secundario, |c| c.fluxo);
-                self.ligar(&mut i, &n.camera, fluxo);
+                self.ligar(&mut i, &n.camera, fluxo, true);
             }
         }
         Ok(())
@@ -148,7 +155,7 @@ impl Central {
         let mut i = self.trava();
         let Some(cam) = i.cfg.cameras.iter().find(|c| c.id == id).cloned() else { return false };
         if i.canais.get(&id).is_none_or(|c| c.fluxo != fluxo) {
-            self.ligar(&mut i, &cam, fluxo);
+            self.ligar(&mut i, &cam, fluxo, false);
         }
         true
     }
@@ -175,6 +182,20 @@ impl Central {
                 match id.parse() {
                     Ok(id) if self.trocar_fluxo(id, fluxo) => ok(),
                     _ => Resposta::erro(404, "Câmera não encontrada."),
+                }
+            }
+            ("GET" | "POST", ["api", "ptz", id, resto @ ..]) => {
+                let ptz = id.parse().ok().and_then(|id: u32| self.trava().canais.get(&id).and_then(|c| c.ptz.clone()));
+                let Some(ptz) = ptz else { return Resposta::erro(404, "Câmera não encontrada.") };
+                // Velocidades em centésimos, de -100 a 100.
+                let v: Vec<f32> = resto.iter().filter_map(|n| n.parse::<i8>().ok()).map(|n| f32::from(n.clamp(-100, 100)) / 100.0).collect();
+                match (metodo, v.as_slice()) {
+                    ("GET", []) => Resposta::json(ptz.recursos().await),
+                    ("POST", [x, y, zoom]) => match ptz.mover(Movimento { x: *x, y: *y, zoom: *zoom }).await {
+                        Ok(()) => ok(),
+                        Err(e) => Resposta::erro(502, e),
+                    },
+                    _ => Resposta::erro(404, "Não encontrado."),
                 }
             }
             ("GET", ["video", id, resto @ ..]) => {
