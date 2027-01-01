@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::event_loop::{ControlFlow, DeviceEventFilter, EventLoopBuilder, EventLoopProxy};
 use tao::platform::windows::{EventLoopBuilderExtWindows, IconExtWindows, WindowBuilderExtWindows};
 use tao::window::{Fullscreen, Icon, WindowBuilder};
 use windows::core::{w, HSTRING};
@@ -92,6 +92,9 @@ fn iniciar(oculto: bool) -> Result<(), String> {
             true
         })
         .build();
+    // Por padrão, a biblioteca da janela registra o teclado e o mouse direto do aparelho. O programa não usa isso:
+    // as teclas de atalho chegam pela própria tela.
+    eventos.set_device_event_filter(DeviceEventFilter::Always);
     let proxy = eventos.create_proxy();
     *destino.borrow_mut() = Some(proxy.clone());
 
