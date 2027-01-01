@@ -2,6 +2,12 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.8.2 (2027-01-01)
+
+Versão de teste, feita a partir da 0.8.1 com uma única mudança, depois que o Kaspersky barrou a 0.9.0.
+
+- Novo: **mosaico em tela cheia**, pelo botão **Tela cheia** ou pela tecla F11. Clicar numa câmera abre só ela; Esc volta ao mosaico em tela cheia e, nele, Esc ou F11 volta à janela.
+
 ## 0.8.1 (2027-01-01)
 
 - No mosaico, como na tela cheia, nome, Gravar, a indicação de gravação contínua e o botão de tela cheia aparecem ao mexer o mouse e somem 3 segundos depois que ele para. Avisos de falha continuam visíveis.

@@ -36,8 +36,10 @@
   body.foco #ptz.ativo { display:block } #ptz div { display:grid; grid-template-columns:repeat(3,1fr); gap:4px } #ptz div + div { grid-template-columns:1fr 1fr; margin-top:4px } #ptz [hidden] { display:none !important }
   #ptz button { padding:0; height:42px; font-size:19px; background:#1a2023cc; touch-action:none; user-select:none } #ptz button.andando { background:var(--destaque); color:#08211c } #ptz #ritmo { width:100%; height:32px; margin-top:4px; font-size:13px }
   #ptz p { margin:0; font-size:13px; color:var(--alerta) } #ptz p:empty { display:none } #ptz div:not([hidden]) ~ p { margin-top:6px }
-  body.foco .cam .toque:focus-visible { outline:none } body.foco.limpa { cursor:none } body.foco.limpa .toque { cursor:none } body.limpa :is(.gravar, .continua, .ampliar, .nome, #ptz):not(:focus-visible) { opacity:0 !important; pointer-events:none } body.limpa .cam:hover { border-color:var(--borda) }
+  body.foco .cam .toque:focus-visible { outline:none } body.foco.limpa { cursor:none } body.foco.limpa .toque { cursor:none } body.limpa :is(.gravar, .continua, .ampliar, .nome, #ptz, #sair-cheia):not(:focus-visible) { opacity:0 !important; pointer-events:none } body.limpa .cam:hover { border-color:var(--borda) }
   .cam :is(.gravar, .continua, .ampliar, .nome), #ptz { transition:opacity .2s }
+  body.cheia header { display:none } body.cheia main { padding:0; gap:2px } body.cheia .cam { border:0; border-radius:0 } body.cheia.limpa, body.cheia.limpa .toque { cursor:none }
+  #sair-cheia { display:none; position:fixed; left:50%; bottom:44px; transform:translateX(-50%); background:#000c; transition:opacity .2s } body.cheia:not(.foco) #sair-cheia { display:block }
   #vazio { margin:auto; text-align:center; color:var(--fraco) }
   dialog { width:min(820px,94vw); max-height:90vh; background:var(--fundo); color:var(--texto); border:1px solid var(--borda); border-radius:10px; padding:20px } dialog::backdrop { background:#000a }
   fieldset { border:1px solid var(--borda); border-radius:8px; margin:0 0 12px; padding:12px; display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:10px; align-items:end }
@@ -51,8 +53,9 @@
 </style>
 </head>
 <body>
-<header><h1>DigiVigCam</h1><div class="acoes"><button id="medir" aria-pressed="false" title="Tecla M">Medir atraso</button><button id="testar">Testar transmissão</button><button id="pasta">Abrir gravações</button><button id="abrir">Câmeras</button></div></header>
+<header><h1>DigiVigCam</h1><div class="acoes"><button id="medir" aria-pressed="false" title="Tecla M">Medir atraso</button><button id="testar">Testar transmissão</button><button id="pasta">Abrir gravações</button><button id="cheia" title="Tecla F11">Tela cheia</button><button id="abrir">Câmeras</button></div></header>
 <main id="mosaico"></main>
+<button type="button" id="sair-cheia" title="Esc ou F11">Sair da tela cheia</button>
 <section id="ptz" aria-label="Movimento da câmera">
   <div id="direcoes">
     <button type="button" data-v="-1,1,0" aria-label="Mover para cima e esquerda">↖</button>
@@ -229,8 +232,17 @@ function ampliar(tela) {
   document.body.classList.toggle('foco', !!tela);
   mostrarPtz(tela);
   revelar();
-  window.ipc?.postMessage(tela ? 'tela-cheia' : 'janela');
+  ajustarJanela();
 }
+// O mosaico também pode ocupar a tela toda; sair de uma câmera volta ao modo em que ele estava.
+const mosaicoCheio = () => document.body.classList.contains('cheia');
+const ajustarJanela = () => window.ipc?.postMessage(ampliada() || mosaicoCheio() ? 'tela-cheia' : 'janela');
+function encherMosaico(sim) {
+  document.body.classList.toggle('cheia', sim);
+  if (ampliada()) ampliar(null); else { revelar(); ajustarJanela(); }
+}
+$('#cheia').onclick = (e) => { e.currentTarget.blur(); encherMosaico(true); };
+$('#sair-cheia').onclick = (e) => { e.currentTarget.blur(); encherMosaico(false); };
 async function atualizarGravacao() {
   try {
     const g = await (await fetch('/api/gravacao')).json();
@@ -337,7 +349,9 @@ $('#fechar-teste').onclick = () => $('#teste').close();
 addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'm' && !document.querySelector('dialog[open]')) alternarMedidor();
   if (e.key.toLowerCase() === 'g' && !e.repeat && ampliada()) alternarGravacao(ampliada());
-  if (e.key === 'Escape' && ampliada() && !$('#cadastro').open) ampliar(null); });
+  if (document.querySelector('dialog[open]')) return;
+  if (e.key === 'F11') { e.preventDefault(); if (!e.repeat) encherMosaico(!ampliada() && !mosaicoCheio()); }
+  if (e.key === 'Escape' && !e.repeat) { if (ampliada()) ampliar(null); else if (mosaicoCheio()) encherMosaico(false); } });
 
 async function carregar() {
   const cams = await (await fetch('/api/cameras')).json();
