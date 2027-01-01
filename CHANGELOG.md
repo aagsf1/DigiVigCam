@@ -2,6 +2,10 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## Próxima versão
+
+- Cada câmera mostra um botão de tela cheia no canto da imagem. Clicar em qualquer ponto dela continua funcionando.
+
 ## 0.4.0 (2026-12-31)
 
 - Novo: **Testar transmissão** mede as câmeras por cerca de um minuto e gera um texto para copiar, sem imagens, endereços nem senhas. Compara TCP e UDP e mostra, quando a câmera informa o relógio dela, quanto o vídeo já sai atrasado.
