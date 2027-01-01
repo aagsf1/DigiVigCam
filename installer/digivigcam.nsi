@@ -1,10 +1,10 @@
 ; Instalador do DigiVigCam (NSIS). Instala só para o usuário atual: não exige administrador.
-; Uso: makensis -DEXE=caminho\digivigcam.exe -DICONE=caminho\icon.ico -DVERSAO=0.7.2 -DSAIDA=caminho\Setup.exe digivigcam.nsi
+; Uso: makensis -DEXE=caminho\digivigcam.exe -DICONE=caminho\icon.ico -DVERSAO=0.8.0 -DSAIDA=caminho\Setup.exe digivigcam.nsi
 Unicode true
 SetCompressor /SOLID lzma
 
 !ifndef VERSAO
-  !define VERSAO "0.7.2"
+  !define VERSAO "0.8.0"
 !endif
 !define NOME "DigiVigCam"
 
@@ -37,16 +37,19 @@ VIAddVersionKey /LANG=1046 "LegalCopyright" "Copyright (c) 2026 Ary S. Filho. Li
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "PortugueseBR"
 
-; Pede que a janela feche e espera até 5 s. Se ela continuar aberta, cancela em vez de encerrar à força.
+; Pede que o programa encerre (ele pode estar só na bandeja) e espera até 5 s. Se ela continuar aberta, cancela em vez de encerrar à força.
 !macro FecharPrograma un
 Function ${un}FecharPrograma
   StrCpy $1 0
+  System::Call 'user32::RegisterWindowMessage(t "DigiVigCam.Sair") i .r2'
   ${Do}
     FindWindow $0 "DigiVigCamJanela"
     ${If} $0 == 0
       Sleep 500
       Return
     ${EndIf}
+    System::Call 'user32::PostMessage(p r0, i r2, p 0, p 0)'
+    ; Até a 0.7.2, fechar a janela encerrava o programa.
     SendMessage $0 ${WM_CLOSE} 0 0 /TIMEOUT=1000
     Sleep 500
     IntOp $1 $1 + 1

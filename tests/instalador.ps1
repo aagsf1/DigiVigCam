@@ -15,11 +15,20 @@ Conferir 'atalho no menu Iniciar' (Test-Path $atalho)
 $p = Start-Process "$pasta\digivigcam.exe" -PassThru
 Start-Sleep 8; $p.Refresh()
 Conferir 'programa instalado abre' (-not $p.HasExited -and $p.MainWindowTitle -eq 'DigiVigCam')
+$null = $p.CloseMainWindow(); Start-Sleep 2; $p.Refresh()
+Conferir 'fechar a janela mantém o programa na bandeja' (-not $p.HasExited -and $p.MainWindowHandle -eq 0)
+$q = Start-Process "$pasta\digivigcam.exe" -PassThru
+Conferir 'abrir de novo não cria outro programa' $q.WaitForExit(5000)
+Start-Sleep 1; $p.Refresh()
+Conferir 'e mostra a janela que estava na bandeja' (-not $p.HasExited -and $p.MainWindowTitle -eq 'DigiVigCam')
+$null = $p.CloseMainWindow(); Start-Sleep 1
 Start-Process $Instalador '/S' -Wait
-Conferir 'reinstalação fecha o programa aberto' $p.WaitForExit(3000)
+Conferir 'reinstalação encerra o programa na bandeja' $p.WaitForExit(3000)
+$p = Start-Process "$pasta\digivigcam.exe" -PassThru; Start-Sleep 5
 
 # _?= faz o desinstalador rodar no lugar, para dar para esperar por ele.
 Start-Process "$pasta\Desinstalar.exe" "/S _?=$pasta" -Wait
+Conferir 'desinstalação encerra o programa aberto' $p.WaitForExit(3000)
 Conferir 'desinstalado' (-not (Test-Path "$pasta\digivigcam.exe") -and -not (Test-Path $chave) -and -not (Test-Path $atalho))
 Conferir 'cadastro mantido por padrão' (Test-Path "$env:APPDATA\DigiVigCam\config.json")
 Start-Process target\release\digivigcam.exe '--apagar-dados' -Wait

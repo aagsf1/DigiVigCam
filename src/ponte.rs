@@ -46,6 +46,8 @@ struct Interno {
     /// Lidas do cofre uma única vez, ao abrir; depois disso ele só é usado para gravar e apagar.
     senhas: HashMap<u32, String>,
     canais: HashMap<u32, Canal>,
+    /// Janela oculta: o vídeo da tela para; as gravações têm conexão própria e seguem.
+    pausado: bool,
 }
 
 pub struct Central {
@@ -84,7 +86,7 @@ struct Salvar {
 impl Central {
     pub fn nova(cfg: Config, cofre: Box<dyn Cofre>, gravar: Gravar, pasta_padrao: PathBuf, rt: Handle) -> Arc<Self> {
         let senhas = cfg.cameras.iter().filter_map(|c| Some((c.id, cofre.ler(c.id)?))).collect();
-        let c = Arc::new(Self { interno: Mutex::new(Interno { cfg, senhas, canais: HashMap::new() }), cofre, gravar, pasta_padrao, disco: Arc::default(), rt });
+        let c = Arc::new(Self { interno: Mutex::new(Interno { cfg, senhas, canais: HashMap::new(), pausado: false }), cofre, gravar, pasta_padrao, disco: Arc::default(), rt });
         let cams = c.trava().cfg.cameras.clone();
         for cam in cams {
             c.ligar(&mut c.trava(), &cam, Fluxo::Secundario, true);
@@ -116,6 +118,7 @@ impl Central {
         let tarefa = match i.senhas.get(&cam.id).cloned() {
             // Abrir a tela cheia não pode repetir um login recusado.
             Some(_) if fila.login_recusado() => None,
+            Some(_) if i.pausado && Self::dispensavel(&fila, gravador.as_deref()) => None,
             Some(senha) => Some(self.rt.spawn(manter(cam.clone(), fluxo, senha, fila.clone()))),
             None => {
                 fila.estado("senha", "Falta a senha. Informe em Câmeras.");
@@ -136,6 +139,31 @@ impl Central {
     fn quero(&self, cfg: &Config, id: u32) -> Quero {
         let g = &cfg.gravacao;
         Quero { manual: false, continua: g.continuas.contains(&id), pasta: self.pasta_de(cfg), limite: u64::from(g.limite_gb) << 30 }
+    }
+
+    /// A gravação só começa depois que o vídeo da tela provou o login; até lá, ele não pode parar.
+    fn dispensavel(fila: &Fila, gravador: Option<&Gravador>) -> bool {
+        fila.login_aceito() || !gravador.is_some_and(Gravador::pedida)
+    }
+
+    pub fn pausar(&self, pausado: bool) {
+        let mut i = self.trava();
+        if std::mem::replace(&mut i.pausado, pausado) == pausado {
+            return;
+        }
+        if pausado {
+            for c in i.canais.values_mut().filter(|c| Self::dispensavel(&c.fila, c.gravador.as_deref())) {
+                if let Some(t) = c.tarefa.take() {
+                    t.abort();
+                }
+            }
+        } else {
+            for cam in i.cfg.cameras.clone() {
+                if let Some(fluxo) = i.canais.get(&cam.id).filter(|c| c.tarefa.is_none()).map(|c| c.fluxo) {
+                    self.ligar(&mut i, &cam, fluxo, false);
+                }
+            }
+        }
     }
 
     pub fn gravando(&self) -> bool {

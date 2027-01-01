@@ -325,6 +325,11 @@ impl Gravador {
         self.quero.borrow().manual
     }
 
+    pub fn pedida(&self) -> bool {
+        let q = self.quero.borrow();
+        q.manual || q.continua
+    }
+
     pub fn estado(&self) -> Estado {
         travar(&self.estado).clone()
     }

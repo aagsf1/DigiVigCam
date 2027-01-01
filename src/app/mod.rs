@@ -1,24 +1,31 @@
 //! Aplicativo do Windows: uma janela com a tela em HTML dentro do WebView2.
+mod bandeja;
 mod cofre;
 
 use digivigcam::config::Config;
 use digivigcam::ponte::{Central, Cofre};
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::platform::windows::{EventLoopBuilderExtWindows, IconExtWindows, WindowBuilderExtWindows};
 use tao::window::{Fullscreen, Icon, WindowBuilder};
 use windows::core::{w, HSTRING};
 use windows::Win32::System::Power::{SetThreadExecutionState, ES_SYSTEM_REQUIRED};
 use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK, SW_SHOWNORMAL};
+use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK, MSG, SW_SHOWNORMAL};
 use wry::{http, WebContext, WebViewBuilder};
 
 enum Ev {
     TelaCheia(bool),
     AbrirGravacoes,
+    /// Mostra a janela de novo.
+    Mostrar,
+    Gravando(bool),
+    Sair,
 }
 
 fn pasta(base: Option<PathBuf>) -> PathBuf {
@@ -59,19 +66,42 @@ fn iniciar() -> Result<(), String> {
     let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     let central = Central::nova(ler_config(), Box::new(cofre::CofreWindows), Box::new(gravar_config), pasta(dirs::video_dir()), rt.handle().clone());
 
+    let dono = central.clone();
+    // O instalador e uma segunda abertura do programa falam com este por mensagens próprias do Windows.
+    let (abrir, sair) = (bandeja::mensagem(bandeja::ABRIR), bandeja::mensagem(bandeja::SAIR));
+    let destino = Rc::new(RefCell::new(None::<EventLoopProxy<Ev>>));
+    let d = destino.clone();
+    let eventos = EventLoopBuilder::<Ev>::with_user_event()
+        .with_msg_hook(move |m| {
+            // SAFETY: o tao passa um MSG válido durante a chamada.
+            let n = unsafe { (*m.cast::<MSG>()).message };
+            if n == 0 || (n != abrir && n != sair) {
+                return false;
+            }
+            if let Some(p) = d.borrow().as_ref() {
+                let _ = p.send_event(if n == abrir { Ev::Mostrar } else { Ev::Sair });
+            }
+            true
+        })
+        .build();
+    let proxy = eventos.create_proxy();
+    *destino.borrow_mut() = Some(proxy.clone());
+
     // Gravando, o computador não entra em suspensão sozinho; a tela pode apagar normalmente.
-    let vigia = central.clone();
+    let (vigia, p) = (central.clone(), proxy.clone());
     std::thread::spawn(move || loop {
-        if vigia.gravando() {
+        let gravando = vigia.gravando();
+        if gravando {
             // SAFETY: sem ponteiros; só reinicia a contagem de inatividade do Windows.
             unsafe { SetThreadExecutionState(ES_SYSTEM_REQUIRED) };
         }
-        std::thread::sleep(std::time::Duration::from_secs(30));
+        if p.send_event(Ev::Gravando(gravando)).is_err() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(5));
     });
-    let dono = central.clone();
-
-    let eventos = EventLoopBuilder::<Ev>::with_user_event().build();
-    let proxy = eventos.create_proxy();
+    // Sem o ícone não haveria como voltar à janela: nesse caso, o X encerra o programa.
+    let mut icone = bandeja::criar(&proxy);
     let janela = WindowBuilder::new()
         .with_title("DigiVigCam")
         // O instalador encontra a janela por esta classe, para pedir que ela feche.
@@ -122,6 +152,30 @@ fn iniciar() -> Result<(), String> {
         match ev {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 janela.set_visible(false);
+                if icone.is_some() {
+                    let _ = webview.evaluate_script("soltarPtz(); if (ampliada()) ampliar(null)");
+                    let _ = webview.set_visible(false);
+                    dono.pausar(true);
+                } else {
+                    dono.encerrar();
+                    *fluxo = ControlFlow::Exit;
+                }
+            }
+            Event::UserEvent(Ev::Mostrar) => {
+                dono.pausar(false);
+                let _ = webview.set_visible(true);
+                janela.set_visible(true);
+                janela.set_minimized(false);
+                janela.set_focus();
+            }
+            Event::UserEvent(Ev::Gravando(sim)) => {
+                if let Some(i) = &icone {
+                    let _ = i.set_tooltip(Some(if sim { "DigiVigCam: gravando" } else { "DigiVigCam" }));
+                }
+            }
+            Event::UserEvent(Ev::Sair) => {
+                icone.take();
+                janela.set_visible(false);
                 dono.encerrar();
                 *fluxo = ControlFlow::Exit;
             }
@@ -151,6 +205,9 @@ fn apagar_dados() {
 pub fn executar() {
     if std::env::args().nth(1).as_deref() == Some("--apagar-dados") {
         return apagar_dados();
+    }
+    if !bandeja::unica() {
+        return bandeja::chamar_aberto();
     }
     if let Err(e) = iniciar() {
         // SAFETY: textos válidos durante a chamada.
