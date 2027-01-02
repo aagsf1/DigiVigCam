@@ -37,6 +37,7 @@ try {
     });
     await espera(1500);
     conferir('tela inicial', (await ev('document.body.innerText'))?.includes('Nenhuma câmera cadastrada'));
+    conferir('versão ao lado do nome', /^DigiVigCam \d+\.\d+\.\d+$/.test(await ev("document.querySelector('h1').innerText")));
     conferir('WebCodecs disponível', await ev("isSecureContext && 'VideoDecoder' in window"));
     console.log('info  H.265 nesta máquina:', await ev("VideoDecoder.isConfigSupported({codec:'hvc1.1.6.L93.B0'}).then(r=>r.supported)"));
     const busca = await ev("fetch('/api/busca').then(async r=>r.status+' '+await r.text())");
