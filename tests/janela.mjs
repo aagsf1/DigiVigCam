@@ -52,6 +52,7 @@ try {
     conferir('câmera desligada é avisada', (await ev('telas[0].aviso.textContent'))?.includes('Sem resposta'), await ev('telas[0].aviso.textContent'));
     await ev('telas[0].el.click()'); await espera(1000);
     conferir('tela cheia', await ev('innerWidth>=screen.width&&innerHeight>=screen.height'));
+    conferir('nenhuma dica do navegador sobre a imagem', await ev('!telas[0].toque.title && !telas[0].el.title'));
     await ev("dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))"); await espera(1000);
     conferir('volta à janela', await ev('innerHeight<screen.height'), await ev("innerWidth+'x'+innerHeight+' de '+screen.width+'x'+screen.height"));
     const cheia = () => ev('innerWidth>=screen.width&&innerHeight>=screen.height');

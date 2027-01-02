@@ -125,7 +125,7 @@ class Tela {
     // Só o desenho: clicar em qualquer ponto da imagem faz o mesmo.
     const icone = Object.assign(document.createElement('span'), { className: 'ampliar' });
     icone.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="entrar" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="sair" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>';
-    this.toque.title = 'Tela cheia';
+    // Sem `title`: a dica do navegador ficaria sobre a imagem com o mouse parado, e a página não consegue ocultá-la.
     this.el.append(this.canvas, this.nome, this.aviso, this.medidor, this.toque, icone, this.gravar, this.continua, this.ponto, this.falha);
     this.el.onclick = () => ampliar(this.el.classList.contains('ampliada') ? null : this);
     this.ctx = this.canvas.getContext('2d', { alpha: false, desynchronized: true });
@@ -243,8 +243,8 @@ const ampliada = () => telas.find((t) => t.el.classList.contains('ampliada'));
 function ampliar(tela) {
   soltarPtz();
   const antes = ampliada();
-  if (antes) { antes.el.classList.remove('ampliada'); antes.toque.title = 'Tela cheia'; post(`/api/fluxo/${antes.cam.id}/secundario`); }
-  if (tela) { tela.el.classList.add('ampliada'); tela.toque.title = 'Voltar ao mosaico (Esc)'; post(`/api/fluxo/${tela.cam.id}/principal`); }
+  if (antes) { antes.el.classList.remove('ampliada'); post(`/api/fluxo/${antes.cam.id}/secundario`); }
+  if (tela) { tela.el.classList.add('ampliada'); post(`/api/fluxo/${tela.cam.id}/principal`); }
   document.body.classList.toggle('foco', !!tela);
   mostrarPtz(tela);
   revelar();

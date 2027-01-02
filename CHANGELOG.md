@@ -2,6 +2,12 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.8.7 (2027-01-02)
+
+Feita a partir da 0.8.6, com uma única mudança.
+
+- Corrigido: o aviso **Voltar ao mosaico (Esc)** ficava sobre a imagem da câmera em tela cheia com o mouse parado. Ele e o aviso **Tela cheia**, no mosaico, foram retirados; o clique na imagem, o ícone do canto e a tecla Esc funcionam como antes.
+
 ## 0.8.6 (2027-01-02)
 
 Feita a partir da 0.8.5, com uma única mudança.
