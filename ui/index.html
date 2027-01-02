@@ -82,9 +82,9 @@
 <dialog id="copia" aria-labelledby="titulo-copia">
   <h2 id="titulo-copia">Exportar e importar</h2>
   <form id="exportar"><h3>Exportar deste computador</h3>
-    <p>Gera um arquivo com as câmeras, as senhas delas e os ajustes de gravação, cifrado com a senha que você escolher aqui. Se esquecê-la, não há como abrir o arquivo.</p>
+    <p>Gera um arquivo com as câmeras, as senhas delas e os ajustes de gravação, cifrado com a senha que você escolher aqui. Se esquecê-la, não há como abrir o arquivo. Ao clicar em Exportar, você escolhe a pasta e o nome dele.</p>
     <div class="campos"><label>Senha do arquivo (mínimo de 12 caracteres)<input name="senha" type="password" minlength="12" required autocomplete="new-password"></label><label>Repita a senha<input name="repetida" type="password" required autocomplete="new-password"></label></div>
-    <p role="status"></p><div class="acoes"><button class="principal">Exportar</button></div></form>
+    <p role="status"></p><div class="acoes"><button class="principal">Exportar…</button></div></form>
   <form id="importar"><h3>Importar neste computador</h3>
     <p id="troca"></p>
     <div class="campos"><label>Arquivo exportado<input name="arquivo" type="file" accept=".digivigcam" required></label><label>Senha do arquivo<input name="senha" type="password" required autocomplete="new-password"></label></div>
@@ -490,9 +490,23 @@ function aoEnviarCopia(f, fazer) {
 const conferirCopia = async (r) => { if (!r.ok) throw new Error((await r.json()).erro); return r; };
 aoEnviarCopia($('#exportar'), async (c) => {
   if (c.senha.value !== c.repetida.value) throw new Error('As duas senhas não são iguais.');
-  const url = URL.createObjectURL(await (await conferirCopia(await post('/api/exportar', { senha: c.senha.value }))).blob());
+  const copia = await (await conferirCopia(await post('/api/exportar', { senha: c.senha.value }))).blob();
   const d = new Date(), dia = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
-  const a = Object.assign(document.createElement('a'), { href: url, download: `DigiVigCam-${dia}.digivigcam` });
+  const sugerido = `DigiVigCam-${dia}.digivigcam`;
+  let destino = null;
+  try {
+    destino = await window.showSaveFilePicker?.({ id: 'copia', startIn: 'downloads', suggestedName: sugerido, types: [{ description: 'Configurações do DigiVigCam', accept: { 'application/octet-stream': ['.digivigcam'] } }] });
+  } catch (x) {
+    if (x.name === 'AbortError') return ['Exportação cancelada. Nenhum arquivo foi gravado.'];
+    // A janela só abre até 5 s depois do clique; num computador lento demais, o arquivo vai para Downloads.
+  }
+  if (destino) {
+    try { const w = await destino.createWritable(); await w.write(copia); await w.close(); }
+    catch { throw new Error('Não foi possível gravar o arquivo nesse local. Escolha outro e exporte de novo.'); }
+    $('#exportar').reset();
+    return [`Arquivo ${destino.name} salvo no local que você escolheu. Leve-o ao outro computador e importe-o por esta mesma tela.`];
+  }
+  const url = URL.createObjectURL(copia), a = Object.assign(document.createElement('a'), { href: url, download: sugerido });
   a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
   $('#exportar').reset();
   return [`Arquivo ${a.download} gerado na pasta Downloads. Leve-o ao outro computador e importe-o por esta mesma tela.`];

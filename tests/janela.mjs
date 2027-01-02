@@ -1,7 +1,7 @@
 // Abre o programa no Windows e confere tela, cadastro e cofre de senhas.
 // Uso: cargo build --features teste-janela && node tests/janela.mjs target/debug/digivigcam.exe
 import { execSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -30,10 +30,10 @@ try {
     let n = 0;
     const respostas = new Map();
     ws.onmessage = (m) => { const d = JSON.parse(m.data); respostas.get(d.id)?.(d.result?.result?.value); };
-    const ev = (expression) => new Promise((r) => {
+    const ev = (expression, userGesture = false) => new Promise((r) => {
       const id = ++n;
       respostas.set(id, r);
-      ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
+      ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true, userGesture } }));
     });
     await espera(1500);
     conferir('tela inicial', (await ev('document.body.innerText'))?.includes('Nenhuma câmera cadastrada'));
@@ -96,8 +96,22 @@ try {
     conferir('arquivo exportado em Downloads', existsSync(arquivo), copia);
     const bytes = existsSync(arquivo) ? readFileSync(arquivo) : Buffer.alloc(0);
     conferir('arquivo não mostra nome, IP nem senha', bytes.length > 0 && !['Portão', '127.0.0.1', 'Ç@& #1'].some((t) => bytes.includes(t)));
+    // O mesmo, agora com um clique de verdade: a janela "Salvar como" abre, e a pessoa escolhe ou cancela.
+    const destino = join(tmpdir(), 'escolhido.digivigcam');
+    rmSync(destino, { force: true });
+    const salvarComo = async (acao) => {
+      await ev("(()=>{const f=document.querySelector('#exportar');f.senha.value=f.repetida.value='frase de teste 1';f.querySelector('button').click()})()", true);
+      try { console.log(execSync(`powershell -NoProfile -ExecutionPolicy Bypass -File tests/salvar-como.ps1 ${acao} "${destino}"`, { encoding: 'utf8', timeout: 40000 }).trim()); } catch (e) { console.log(String(e.stdout ?? e)); }
+      const texto = () => ev("document.querySelector('#exportar [role=status]').textContent");
+      for (let i = 0; i < 20 && /^(Aguarde…)?$/.test(await texto() ?? ''); i++) await espera(500);
+      return texto();
+    };
+    const cancelado = await salvarComo('cancelar');
+    conferir('cancelar não grava nada', /^Exportação cancelada/.test(cancelado) && !existsSync(destino), cancelado);
+    const escolhido = await salvarComo('salvar');
+    conferir('arquivo salvo no local escolhido', /escolhido\.digivigcam salvo/.test(escolhido) && existsSync(destino) && readFileSync(destino).length === bytes.length, escolhido);
     await ev("fetch('/api/cameras',{method:'POST',body:'[]'}).then(r=>r.status)");
-    const importado = await ev(`fetch('/api/importar',{method:'POST',body:JSON.stringify({senha:'frase de teste 1',arquivo:'${bytes.toString('base64')}'})}).then(r=>r.text())`);
+    const importado = await ev(`fetch('/api/importar',{method:'POST',body:JSON.stringify({senha:'frase de teste 1',arquivo:'${(existsSync(destino) ? readFileSync(destino) : bytes).toString('base64')}'})}).then(r=>r.text())`);
     const volta = JSON.parse(await ev("fetch('/api/cameras').then(r=>r.text())"));
     conferir('importação traz câmera e senha', volta[0]?.nome === 'Portão' && volta[0]?.temSenha === true && JSON.parse(importado).naoGuardadas?.length === 0, importado);
     await ev("fetch('/api/cameras',{method:'POST',body:'[]'}).then(r=>r.status)");

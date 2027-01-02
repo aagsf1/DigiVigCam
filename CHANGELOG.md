@@ -2,6 +2,12 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.8.12 (2027-01-02)
+
+Feita a partir da 0.8.11, com uma única mudança.
+
+- Novo: ao exportar as configurações, a janela **Salvar como** do Windows deixa **escolher a pasta e o nome do arquivo**. Ela começa em Downloads e depois lembra a última pasta usada. Cancelar não grava nada.
+
 ## 0.8.11 (2027-01-02)
 
 Feita a partir da 0.8.10, com uma única mudança.
