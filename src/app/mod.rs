@@ -128,7 +128,7 @@ fn iniciar(oculto: bool) -> Result<(), String> {
         .build(&eventos)
         .map_err(|e| e.to_string())?;
 
-    let dona = janela.hwnd() as isize;
+    let dona = janela.hwnd();
     dono.definir_escolha(Box::new(move |nome| escolha::salvar_como(dona, nome)));
 
     let mut contexto = WebContext::new(Some(pasta(dirs::data_local_dir()).join("webview")));

@@ -1,34 +1,50 @@
-# Usa a janela "Salvar como" aberta pelo programa, como a pessoa faria. Só para tests/janela.mjs.
+# Usa a janela "Salvar como" aberta pelo programa, como a pessoa faria. So para tests/janela.mjs.
+# Por mensagens do Windows: a leitura por acessibilidade nao encontra o campo do nome nesta janela.
 param([string]$Acao, [string]$Arquivo)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-Add-Type -Namespace U -Name W -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);'
-$A = [Windows.Automation.AutomationElement]
-function Achar($raiz, $id, $tipo) {
-  $c = [Windows.Automation.AndCondition]::new([Windows.Automation.Condition[]]@(
-    [Windows.Automation.PropertyCondition]::new($A::AutomationIdProperty, $id),
-    [Windows.Automation.PropertyCondition]::new($A::ControlTypeProperty, $tipo)))
-  $raiz.FindFirst([Windows.Automation.TreeScope]::Descendants, $c)
+Add-Type @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class J {
+  delegate bool Cada(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Cada f, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Cada f, IntPtr p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
+  [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, StringBuilder l, uint f, uint t, out IntPtr r);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static string Classe(IntPtr h) { var s = new StringBuilder(200); GetClassName(h, s, 200); return s.ToString(); }
+  public static string Texto(IntPtr h) { var s = new StringBuilder(500); IntPtr r; SendMessageTimeout(h, 13, (IntPtr)500, s, 2, 2000, out r); return s.ToString(); }
+  public static void Escrever(IntPtr h, string t) { IntPtr r; SendMessageTimeout(h, 12, IntPtr.Zero, t, 2, 2000, out r); }
+  public static int Numero(IntPtr h) { return GetDlgCtrlID(h); }
+  public static List<IntPtr> Filhas(IntPtr h) { var l = new List<IntPtr>(); EnumChildWindows(h, (f, p) => { l.Add(f); return true; }, IntPtr.Zero); return l; }
+  // A caixa de dialogo que pertence a janela do programa.
+  public static IntPtr Dialogo() {
+    IntPtr a = IntPtr.Zero;
+    EnumWindows((h, p) => { if (IsWindowVisible(h) && Classe(h) == "#32770" && Classe(GetWindow(h, 4)) == "DigiVigCamJanela") a = h; return true; }, IntPtr.Zero);
+    return a;
+  }
+  public static void Botao(IntPtr dialogo, int id) {
+    foreach (var f in Filhas(dialogo)) if (Classe(f) == "Button" && Numero(f) == id) { PostMessage(f, 0xF5, IntPtr.Zero, IntPtr.Zero); return; }
+    throw new Exception("botao " + id + " nao encontrado");
+  }
 }
-$T = [Windows.Automation.ControlType]
-for ($i = 0; $i -lt 40; $i++) {
-  $h = [IntPtr]::Zero
-  while (($h = [U.W]::FindWindowEx([IntPtr]::Zero, $h, '#32770', $null)) -ne [IntPtr]::Zero) {
-    $j = $A::FromHandle($h)
-    $nome = Achar $j '1001' ($T::Edit)
-    if (-not $nome) { continue }
-    "janela: $($j.Current.Name); nome sugerido: $($nome.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value)"
-    $id = '2'
-    if ($Acao -eq 'salvar') { $nome.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Arquivo); $id = '1' }
-    (Achar $j $id ($T::Button)).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-    exit 0
+'@
+$d = [IntPtr]::Zero
+for ($i = 0; $i -lt 30; $i++) {
+  $d = [J]::Dialogo()
+  if ($d -ne [IntPtr]::Zero) {
+    $campo = [J]::Filhas($d) | Where-Object { [J]::Classe($_) -eq 'Edit' -and [J]::Texto($_) -like 'DigiVigCam-*' } | Select-Object -First 1
+    if ($campo) {
+      "janela: $([J]::Texto($d)); nome sugerido: $([J]::Texto($campo))"
+      if ($Acao -eq 'salvar') { [J]::Escrever($campo, $Arquivo); [J]::Botao($d, 1) } else { [J]::Botao($d, 2) }
+      exit 0
+    }
   }
   Start-Sleep -Milliseconds 500
 }
-'a janela Salvar como nao apareceu. Janelas abertas:'
-foreach ($j in $A::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
-  "  [$($j.Current.ClassName)] $($j.Current.Name)"
-  foreach ($f in $j.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) { "    [$($f.Current.ClassName)] $($f.Current.Name)" }
-}
-foreach ($e in $A::RootElement.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.PropertyCondition]::new($A::ControlTypeProperty, $T::Edit))) { "  campo $($e.Current.AutomationId): $($e.Current.Name)" }
+"a janela Salvar como nao foi encontrada: $d $([J]::Texto($d))"
+if ($d -ne [IntPtr]::Zero) { foreach ($f in [J]::Filhas($d)) { "  [$([J]::Classe($f))] $([J]::Numero($f)) $([J]::Texto($f))" } }
 exit 1
