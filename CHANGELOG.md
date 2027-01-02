@@ -4,8 +4,9 @@ A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma re
 
 ## 0.8.7 (2027-01-02)
 
-Feita a partir da 0.8.6, com uma única mudança.
+Feita a partir da 0.8.6, só com correções para a imagem ficar limpa com o mouse parado.
 
+- Corrigido: o botão **Gravar** ficava na tela quando, depois de clicar nele, se usava uma tecla como G, Esc ou F11. O mesmo valia para os outros controles. A tecla Tab continua a mostrá-los.
 - Corrigido: o aviso **Voltar ao mosaico (Esc)** ficava sobre a imagem da câmera em tela cheia com o mouse parado. Ele e o aviso **Tela cheia**, no mosaico, foram retirados; o clique na imagem, o ícone do canto e a tecla Esc funcionam como antes.
 
 ## 0.8.6 (2027-01-02)

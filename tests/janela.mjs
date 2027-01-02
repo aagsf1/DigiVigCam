@@ -53,6 +53,8 @@ try {
     await ev('telas[0].el.click()'); await espera(1000);
     conferir('tela cheia', await ev('innerWidth>=screen.width&&innerHeight>=screen.height'));
     conferir('nenhuma dica do navegador sobre a imagem', await ev('!telas[0].toque.title && !telas[0].el.title'));
+    await ev("telas[0].gravar.focus({focusVisible:true})"); await espera(3500);
+    conferir('Gravar com foco some com o mouse parado', await ev("document.body.classList.contains('limpa')&&getComputedStyle(telas[0].gravar).opacity==='0'&&document.activeElement===document.body"));
     await ev("dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))"); await espera(1000);
     conferir('volta à janela', await ev('innerHeight<screen.height'), await ev("innerWidth+'x'+innerHeight+' de '+screen.width+'x'+screen.height"));
     const cheia = () => ev('innerWidth>=screen.width&&innerHeight>=screen.height');

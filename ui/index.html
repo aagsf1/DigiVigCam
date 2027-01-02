@@ -36,7 +36,7 @@
   body.foco #ptz.ativo { display:block } #ptz div { display:grid; grid-template-columns:repeat(3,1fr); gap:4px } #ptz div + div { grid-template-columns:1fr 1fr; margin-top:4px } #ptz [hidden] { display:none !important }
   #ptz button { padding:0; height:42px; font-size:19px; background:#1a2023cc; touch-action:none; user-select:none } #ptz button.andando { background:var(--destaque); color:#08211c } #ptz #ritmo { width:100%; height:32px; margin-top:4px; font-size:13px }
   #ptz p { margin:0; font-size:13px; color:var(--alerta) } #ptz p:empty { display:none } #ptz div:not([hidden]) ~ p { margin-top:6px }
-  body.foco .cam .toque:focus-visible { outline:none } body.foco.limpa { cursor:none } body.foco.limpa .toque { cursor:none } body.limpa :is(.gravar, .continua, .ampliar, .nome, #ptz, #sair-cheia):not(:focus-visible) { opacity:0 !important; pointer-events:none } body.limpa .cam:hover { border-color:var(--borda) }
+  body.foco .cam .toque:focus-visible { outline:none } body.foco.limpa { cursor:none } body.foco.limpa .toque { cursor:none } body.limpa :is(.gravar, .continua, .ampliar, .nome, #ptz, #sair-cheia) { opacity:0 !important; pointer-events:none } body.limpa .cam:hover { border-color:var(--borda) }
   .cam :is(.gravar, .continua, .ampliar, .nome), #ptz { transition:opacity .2s }
   .cam .ponto { position:absolute; right:10px; bottom:10px; width:12px; height:12px; border-radius:50%; background:#f0453c; box-shadow:0 0 0 2px #000a; pointer-events:none } body.foco .ponto { display:none } body.medindo:not(.foco) .medidor { right:30px; max-width:calc(100% - 38px) }
   body.cheia header { display:none } body.cheia main { padding:0; gap:2px } body.cheia .cam { border:0; border-radius:0 } body.cheia.limpa, body.cheia.limpa .toque { cursor:none }
@@ -276,7 +276,13 @@ let relogioLimpa = null, mouse = '';
 function revelar() {
   document.body.classList.remove('limpa');
   clearTimeout(relogioLimpa);
-  relogioLimpa = setTimeout(() => { if (andando?.mouse) revelar(); else document.body.classList.add('limpa'); }, 3000);
+  relogioLimpa = setTimeout(() => {
+    if (andando?.mouse) return revelar();
+    document.body.classList.add('limpa');
+    // Um botão clicado guarda o foco, e Enter ou espaço o acionariam oculto. Tab mostra os controles e segue do mesmo ponto.
+    const foco = document.activeElement;
+    if (foco?.closest('#mosaico, #ptz, #sair-cheia')) foco.blur();
+  }, 3000);
 }
 addEventListener('pointermove', (e) => {
   // O navegador repete o evento com o mouse parado quando algo muda embaixo dele.
