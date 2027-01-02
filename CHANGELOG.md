@@ -2,6 +2,12 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.8.6 (2027-01-02)
+
+Feita a partir da 0.8.5, com uma única mudança.
+
+- Novo: no mosaico, um **ponto vermelho** no canto inferior direito marca as câmeras que estão gravando, pelo botão ou de forma contínua, também com os controles ocultos. Na câmera ampliada ele não aparece.
+
 ## 0.8.5 (2027-01-02)
 
 Feita a partir da 0.8.4, com uma única mudança.

@@ -5,7 +5,7 @@ Reúne em um só programa para Windows câmeras de fabricantes diferentes, pela 
 - Mosaico ao vivo; clique numa câmera para ampliar em tela cheia, Esc para voltar.
 - Busca de câmeras na rede local, para não digitar IP nem tipo.
 - Continua gravando na bandeja do sistema quando a janela é fechada; para encerrar, botão direito no ícone → Sair.
-- Gravação em MP4, pelo botão de cada câmera ou contínua, com limite de disco.
+- Gravação em MP4, pelo botão de cada câmera ou contínua, com limite de disco. No mosaico, um ponto vermelho marca as câmeras que estão gravando.
 - O mosaico usa o vídeo secundário (mais leve); a tela cheia usa o principal.
 - Movimento (PTZ) em tela cheia: segure os botões ou as setas do teclado; + e − para o zoom. Só aparece nas câmeras marcadas com **Tem PTZ** no cadastro e que respondem a ele.
 - Tipos aceitos: câmeras do aplicativo Guard Home (`/media/video1`), do VMS (Xiongmai) e do CareCam (YGTek, `/profile0`).
@@ -13,7 +13,7 @@ Reúne em um só programa para Windows câmeras de fabricantes diferentes, pela 
 - Exporta e importa todas as configurações, com as senhas, em um arquivo cifrado por uma senha sua (Argon2id e XChaCha20-Poly1305).
 - Se a câmera recusar a senha, o programa para de tentar, para não bloquear a conta.
 
-O vídeo chega por RTSP, que não é criptografado: use só na rede de casa. A gravação ainda não existe.
+O vídeo chega por RTSP, que não é criptografado: use só na rede de casa.
 
 ## Instalação
 
