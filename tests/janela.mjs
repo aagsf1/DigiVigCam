@@ -3,6 +3,7 @@
 import { execSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const conferir = (nome, ok, extra = '') => { console.log(ok ? 'ok   ' : 'FALHA', nome, extra); if (!ok) process.exitCode = 1; };
@@ -76,6 +77,13 @@ try {
     conferir('pasta e espaço das gravações', g.pasta.endsWith('\\DigiVigCam') && g.livreGb > 0, `${g.livreGb?.toFixed(1)} GB livres`);
     conferir('gravação contínua salva', (await ev("fetch('/api/gravacao/ajustes',{method:'POST',body:JSON.stringify({pasta:'',limiteGb:5,continuas:[telas[0].cam.id]})}).then(r=>r.status)")) === 200
       && /"limiteGb": 5/.test(readFileSync(join(process.env.APPDATA, 'DigiVigCam', 'config.json'), 'utf8')));
+    // A câmera que nunca respondeu vira um aviso do Windows depois de 1 minuto.
+    for (let i = 0; i < 160 && !(await ev('window.avisos?.length')); i++) await espera(500);
+    const foto = join(process.env.RUNNER_TEMP ?? tmpdir(), 'aviso.png').replaceAll('\\', '/');
+    await espera(1000);
+    try { execSync(`powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $t=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $b=New-Object Drawing.Bitmap $t.Width,$t.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $b.Save('${foto}')"`); } catch (e) { console.log('sem foto da tela:', e.message); }
+    const avisos = await ev("(window.avisos??[]).join(' / ')");
+    conferir('câmera fora do ar gera um aviso do Windows', /^true\|Portão está fora do ar\|Sem sinal desde \d\d:\d\d\.( A gravação dela está parada\.)?/.test(avisos) && !avisos.includes(' / '), avisos);
     // Exporta pela tela, apaga o cadastro e traz tudo de volta do arquivo gravado no disco.
     const copia = await ev(`(async()=>{document.querySelector('#copia-abrir').click();const f=document.querySelector('#exportar');
       f.senha.value=f.repetida.value='frase de teste 1';f.requestSubmit();

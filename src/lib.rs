@@ -11,3 +11,4 @@ pub mod ptz;
 pub mod sem_espera;
 pub mod teste;
 pub mod video;
+pub mod vigia;

@@ -239,7 +239,7 @@ fn preparar(sessao: &Demuxed, q: VideoFrame, tem_formato: &mut bool) -> Option<Q
 }
 
 /// Uma conexão, até cair ou ninguém mais querer gravar (`Ok`).
-async fn sessao(cam: &Camera, senha: &str, quero: &mut watch::Receiver<Quero>, tx: &mpsc::Sender<Quadro>) -> Result<(), Falha> {
+async fn sessao(cam: &Camera, senha: &str, fila: &Fila, quero: &mut watch::Receiver<Quero>, tx: &mpsc::Sender<Quadro>) -> Result<(), Falha> {
     let sem_resposta = Falha::Outra("Sem resposta da câmera.");
     let mut s = timeout(LIMITE, abrir(cam, Fluxo::Principal, senha, Transport::default())).await.map_err(|_| sem_resposta)??;
     let mut tem_formato = false;
@@ -255,6 +255,7 @@ async fn sessao(cam: &Camera, senha: &str, quero: &mut watch::Receiver<Quero>, t
             r = tokio::time::timeout_at(prazo, s.next()) => match r {
                 Ok(Some(Ok(CodecItem::VideoFrame(q)))) => {
                     prazo = tokio::time::Instant::now() + LIMITE;
+                    fila.sinal(Instant::now());
                     if let Some(q) = preparar(&s, q, &mut tem_formato) {
                         // Disco travado por muito tempo: derruba a conexão em vez de ocupar memória sem limite.
                         tx.send_timeout(q, LIMITE).await.map_err(|_| Falha::Outra("O disco não está acompanhando o vídeo."))?;
@@ -281,7 +282,7 @@ async fn manter(cam: Camera, senha: String, fila: Arc<Fila>, mut quero: watch::R
         let (tx, rx) = mpsc::channel(256);
         let (nome, q, e, d) = (nome_seguro(&cam.nome), quero.clone(), estado.clone(), disco.clone());
         let escritor = tokio::task::spawn_blocking(move || escrever(nome, rx, q, e, d));
-        let r = sessao(&cam, &senha, &mut quero, &tx).await;
+        let r = sessao(&cam, &senha, &fila, &mut quero, &tx).await;
         drop(tx);
         let _ = escritor.await;
         match r {

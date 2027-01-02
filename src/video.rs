@@ -7,7 +7,7 @@ use retina::codec::{CodecItem, FrameFormat, ParametersRef, VideoFrame, VideoPara
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 use tokio::time::timeout;
 
@@ -56,6 +56,10 @@ pub struct Fila {
     so_principal: AtomicBool,
     /// A câmera recusou o login: nada o repete até a pessoa salvar o cadastro de novo.
     recusado: AtomicBool,
+    /// A última tentativa de receber o vídeo falhou.
+    caida: AtomicBool,
+    /// Última vez em que a câmera deu sinal de vida, pelo vídeo da tela, pela gravação ou pelo teste da porta.
+    sinal: Mutex<Option<Instant>>,
 }
 
 impl Fila {
@@ -94,11 +98,25 @@ impl Fila {
         self.recusado.load(Ordering::Relaxed)
     }
 
+    pub fn caida(&self) -> bool {
+        self.caida.load(Ordering::Relaxed)
+    }
+
+    pub fn sinal(&self, quando: Instant) {
+        *self.sinal.lock().unwrap_or_else(|e| e.into_inner()) = Some(quando);
+    }
+
+    /// Tempo sem sinal da câmera.
+    pub fn silencio(&self, agora: Instant) -> Duration {
+        self.sinal.lock().unwrap_or_else(|e| e.into_inner()).map_or(Duration::ZERO, |s| agora.saturating_duration_since(s))
+    }
+
     pub fn marcar_login(&self, aceito: bool) {
         if !aceito {
             self.consultas.store(0, Ordering::Relaxed);
             self.so_principal.store(false, Ordering::Relaxed);
             self.recusado.store(false, Ordering::Relaxed);
+            self.caida.store(false, Ordering::Relaxed);
             self.com(|i| i.proporcao = None);
         }
         self.aceito.store(aceito, Ordering::Relaxed);
@@ -346,10 +364,12 @@ async fn conectar(cam: &Camera, fluxo: Fluxo, senha: &str, fila: &Arc<Fila>) -> 
         match tokio::time::timeout_at(prazo, sessao.next()).await {
             Ok(Some(Ok(CodecItem::VideoFrame(q)))) => {
                 enviar(&sessao, &q, fila, &mut tem_formato);
+                fila.sinal(Instant::now());
                 prazo = tokio::time::Instant::now() + LIMITE_SEM_VIDEO;
                 if tem_formato && !recebeu {
                     recebeu = true;
                     fila.marcar_login(true);
+                    fila.caida.store(false, Ordering::Relaxed);
                     fila.estado("ao-vivo", "");
                     if fluxo == Fluxo::Secundario && fila.falta_proporcao() {
                         tokio::spawn(consultar_proporcao(cam.clone(), senha.to_string(), fila.clone()));
@@ -399,7 +419,10 @@ pub async fn manter(cam: Camera, fluxo: Fluxo, senha: String, fila: Arc<Fila>) {
                 fila.estado("senha", &texto);
                 return;
             }
-            Falha::Outra(texto) => fila.estado("erro", &format!("{texto} Tentando de novo…")),
+            Falha::Outra(texto) => {
+                fila.caida.store(true, Ordering::Relaxed);
+                fila.estado("erro", &format!("{texto} Tentando de novo…"));
+            }
         }
         // Quem cai logo depois de conectar também espera cada vez mais, só que com um teto menor.
         if recebeu && inicio.elapsed() > ESTAVEL {

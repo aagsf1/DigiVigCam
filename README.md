@@ -4,6 +4,7 @@ Reúne em um só programa para Windows câmeras de fabricantes diferentes, pela 
 
 - Mosaico ao vivo; clique numa câmera para ampliar em tela cheia, Esc para voltar.
 - Busca de câmeras na rede local, para não digitar IP nem tipo.
+- Avisa pelo Windows quando uma câmera fica mais de 1 minuto fora do ar e quando ela volta, mesmo com a janela fechada. O modo Não Incomodar do Windows oculta esses avisos.
 - Continua gravando na bandeja do sistema quando a janela é fechada; para encerrar, botão direito no ícone → Sair.
 - Gravação em MP4, pelo botão de cada câmera ou contínua, com limite de disco. No mosaico, com o mouse parado, um ponto vermelho toma o lugar do botão nas câmeras que estão gravando.
 - O mosaico usa o vídeo secundário (mais leve); a tela cheia usa o principal.

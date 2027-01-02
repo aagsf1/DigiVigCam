@@ -5,6 +5,7 @@ mod inicio;
 
 use digivigcam::config::Config;
 use digivigcam::ponte::{Central, Cofre};
+use digivigcam::vigia::Aviso;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -25,7 +26,8 @@ enum Ev {
     AbrirGravacoes,
     /// Mostra a janela de novo.
     Mostrar,
-    Gravando(bool),
+    /// Situação a cada poucos segundos: se há gravação, avisos novos e câmeras fora do ar.
+    Situacao(bool, Vec<Aviso>, Vec<String>),
     IniciarComWindows,
     Sair,
 }
@@ -104,7 +106,8 @@ fn iniciar(oculto: bool) -> Result<(), String> {
             // SAFETY: sem ponteiros; só reinicia a contagem de inatividade do Windows.
             unsafe { SetThreadExecutionState(ES_SYSTEM_REQUIRED) };
         }
-        if p.send_event(Ev::Gravando(gravando)).is_err() {
+        let (avisos, fora) = vigia.vigiar(std::time::Instant::now());
+        if p.send_event(Ev::Situacao(gravando, avisos, fora)).is_err() {
             return;
         }
         std::thread::sleep(std::time::Duration::from_secs(5));
@@ -184,9 +187,14 @@ fn iniciar(oculto: bool) -> Result<(), String> {
                 janela.set_minimized(false);
                 janela.set_focus();
             }
-            Event::UserEvent(Ev::Gravando(sim)) => {
+            Event::UserEvent(Ev::Situacao(gravando, avisos, fora)) => {
                 if let Some((i, _)) = &icone {
-                    let _ = i.set_tooltip(Some(if sim { "DigiVigCam: gravando" } else { "DigiVigCam" }));
+                    let _ = i.set_tooltip(Some(bandeja::dica(gravando, &fora)));
+                    for a in &avisos {
+                        let _mostrado = bandeja::notificar(i, a);
+                        #[cfg(feature = "teste-janela")]
+                        let _ = webview.evaluate_script(&format!("(window.avisos??=[]).push({:?})", format!("{_mostrado}|{}|{}", a.titulo, a.texto)));
+                    }
                 }
             }
             Event::UserEvent(Ev::IniciarComWindows) => {
