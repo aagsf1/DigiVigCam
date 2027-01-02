@@ -64,6 +64,7 @@ async fn leva_tudo_para_outro_computador() {
     assert_eq!(a.post("/api/exportar", json!({ "senha": FRASE })).await.0, 400, "sem câmeras");
     let mut fixa = cam(1, "Portão", "Ç@& #1");
     fixa["ptz"] = json!(false);
+    fixa["som"] = json!(true);
     assert_eq!(a.post("/api/cameras", json!([fixa, cam(2, "Quintal", "")])).await.0, 200);
     assert_eq!(a.salvo.lock().unwrap().cameras[0].ptz, Some(false));
     let pasta = std::env::temp_dir().join("digivigcam-copia");

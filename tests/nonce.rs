@@ -53,7 +53,7 @@ async fn pedidos(senha_certa: bool) -> Vec<(String, bool)> {
             }
         }
     });
-    let cam = Camera { id: 1, nome: "Teste".into(), ip: "127.0.0.1".parse().unwrap(), porta, usuario: "ver".into(), familia: Familia::Uniview, ptz: None };
+    let cam = Camera { id: 1, nome: "Teste".into(), ip: "127.0.0.1".parse().unwrap(), porta, usuario: "ver".into(), familia: Familia::Uniview, ptz: None, som: false };
     let _ = tokio::time::timeout(Duration::from_millis(700), manter(cam, Fluxo::Principal, "segredo".into(), Arc::new(Fila::default()))).await;
     let r = vistos.lock().unwrap().clone();
     r

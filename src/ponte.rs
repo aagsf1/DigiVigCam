@@ -130,9 +130,7 @@ impl Central {
         let gravador = anterior.and_then(|c| c.gravador.clone());
         let gravador = if login_novo {
             fila.marcar_login(false);
-            let quero = Quero { manual: gravador.is_some_and(|g| g.manual()), ..self.quero(&i.cfg, cam.id) };
-            let senha = i.senhas.get(&cam.id).cloned();
-            senha.map(|s| Arc::new(Gravador::novo(&self.rt, cam.clone(), s, fila.clone(), self.disco.clone(), quero)))
+            self.novo_gravador(i, cam, &fila, gravador.is_some_and(|g| g.manual()))
         } else {
             gravador
         };
@@ -147,6 +145,12 @@ impl Central {
             }
         };
         i.canais.insert(cam.id, Canal { fila, fluxo, tarefa, ptz, gravador });
+    }
+
+    fn novo_gravador(&self, i: &Interno, cam: &Camera, fila: &Arc<Fila>, manual: bool) -> Option<Arc<Gravador>> {
+        let quero = Quero { manual, ..self.quero(&i.cfg, cam.id) };
+        let senha = i.senhas.get(&cam.id)?.clone();
+        Some(Arc::new(Gravador::novo(&self.rt, cam.clone(), senha, fila.clone(), self.disco.clone(), quero)))
     }
 
     fn novo_ptz(i: &Interno, cam: &Camera) -> Option<Arc<Ptz>> {
@@ -257,7 +261,7 @@ impl Central {
             .filter_map(|(id, c)| {
                 let g = c.gravador.as_ref()?;
                 let e = g.estado();
-                Some((id.to_string(), json!({ "pedida": g.manual(), "manual": e.manual, "continua": e.continua, "erro": e.erro })))
+                Some((id.to_string(), json!({ "pedida": g.manual(), "manual": e.manual, "continua": e.continua, "erro": e.erro, "mudo": e.mudo })))
             })
             .collect();
         Resposta::json(v.into())
@@ -309,11 +313,22 @@ impl Central {
             if !n.senha.is_empty() || antiga.is_none() {
                 let fluxo = i.canais.get(&n.camera.id).map_or(Fluxo::Secundario, |c| c.fluxo);
                 self.ligar(&mut i, &n.camera, fluxo, true);
-            } else if antiga.is_some_and(|a| a.tem_ptz() != n.camera.tem_ptz()) {
+            } else if let Some(a) = antiga {
                 // Marcar ou desmarcar o PTZ não interrompe o vídeo nem a gravação.
-                let ptz = Self::novo_ptz(&i, &n.camera);
-                if let Some(c) = i.canais.get_mut(&n.camera.id) {
-                    c.ptz = ptz;
+                if a.tem_ptz() != n.camera.tem_ptz() {
+                    let ptz = Self::novo_ptz(&i, &n.camera);
+                    if let Some(c) = i.canais.get_mut(&n.camera.id) {
+                        c.ptz = ptz;
+                    }
+                }
+                // O som muda só a gravação: se ela estiver em andamento, continua em outro arquivo.
+                if a.som != n.camera.som {
+                    if let Some((fila, manual)) = i.canais.get(&n.camera.id).map(|c| (c.fila.clone(), c.gravador.as_ref().is_some_and(|g| g.manual()))) {
+                        let g = self.novo_gravador(&i, &n.camera, &fila, manual);
+                        if let Some(c) = i.canais.get_mut(&n.camera.id) {
+                            c.gravador = g;
+                        }
+                    }
                 }
             }
         }

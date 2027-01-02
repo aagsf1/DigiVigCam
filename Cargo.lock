@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "digivigcam"
-version = "0.8.8"
+version = "0.8.10"
 dependencies = [
  "argon2",
  "base64",

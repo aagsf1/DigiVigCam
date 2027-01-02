@@ -9,5 +9,6 @@ pub mod onvif;
 pub mod ponte;
 pub mod ptz;
 pub mod sem_espera;
+pub mod som;
 pub mod teste;
 pub mod video;

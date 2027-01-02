@@ -140,6 +140,10 @@ class Tela {
     this.gravar.setAttribute('aria-pressed', this.pedida);
     this.gravar.title = this.pedida ? 'Parar a gravação (tecla G em tela cheia)' : 'Gravar esta câmera (tecla G em tela cheia)';
     this.continua.hidden = !g.continua;
+    if (g.mudo && (g.manual || g.continua)) {
+      this.gravar.title += '. Esta câmera não enviou som';
+      if (g.manual) this.gravar.textContent += ' (sem som)'; else this.continua.textContent = 'Contínua (sem som)';
+    } else this.continua.textContent = 'Contínua';
     this.ponto.hidden = !g.manual && !g.continua;
     this.falha.hidden = !g.erro; this.falha.textContent = g.erro || '';
   }
@@ -390,11 +394,12 @@ function linha(c) {
   const f = document.createElement('fieldset'); f.dataset.id = c.id;
   f.innerHTML = `<label>Nome<input name="nome" required maxlength="40"></label><label>IP na rede da casa<input name="ip" required placeholder="192.168.1.50"></label>
     <label>Tipo<select name="familia"><option value="uniview">Guard Home</option><option value="xiongmai">VMS (Xiongmai)</option><option value="ygtek">CareCam (YGTek)</option></select></label>
-    <label>Usuário<input name="usuario" required autocomplete="off"></label><label>Senha<input name="senha" type="password" autocomplete="new-password"></label><label class="ver"><input type="checkbox" class="mostrar">Mostrar senha</label><label class="ver" title="Desmarque nas câmeras fixas: os controles de movimento não aparecem"><input type="checkbox" name="ptz">Tem PTZ (movimento)</label><label class="ver"><input type="checkbox" class="sempre">Gravar continuamente</label><button type="button">Remover</button>`;
+    <label>Usuário<input name="usuario" required autocomplete="off"></label><label>Senha<input name="senha" type="password" autocomplete="new-password"></label><label class="ver"><input type="checkbox" class="mostrar">Mostrar senha</label><label class="ver" title="Desmarque nas câmeras fixas: os controles de movimento não aparecem"><input type="checkbox" name="ptz">Tem PTZ (movimento)</label><label class="ver"><input type="checkbox" class="sempre">Gravar continuamente</label><label class="ver" title="Vale para as gravações desta câmera, pelo botão e contínuas"><input type="checkbox" name="som">Gravar o som</label><button type="button">Remover</button>`;
   for (const k of ['nome', 'ip', 'familia', 'usuario']) if (c[k]) $(`[name=${k}]`, f).value = c[k];
   // Câmera nova: a marca acompanha o tipo até a pessoa mexer nela. O tipo CareCam ainda não é movido pelo programa.
   const ptz = $('[name=ptz]', f), tipo = $('[name=familia]', f), sugerir = () => { ptz.checked = tipo.value !== 'ygtek'; };
   if (c.ptz === undefined) { sugerir(); tipo.onchange = sugerir; ptz.onchange = () => { tipo.onchange = null; }; } else ptz.checked = c.ptz;
+  $('[name=som]', f).checked = !!c.som;
   f.dataset.porta = c.porta || 554;
   if (c.temSenha) $('[name=senha]', f).placeholder = 'já guardada';
   $('.mostrar', f).onchange = (e) => { $('[name=senha]', f).type = e.target.checked ? 'text' : 'password'; };

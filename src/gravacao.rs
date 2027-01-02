@@ -1,7 +1,8 @@
 //! Gravação do vídeo principal em arquivos, sem recodificar: manual (um botão) e contínua (com limite de disco).
 use crate::config::{Camera, Fluxo};
 use crate::mp4::Mp4;
-use crate::video::{abrir, Falha, Fila};
+use crate::som::{self, Sincronia};
+use crate::video::{abrir_com_som, Falha, Fila};
 use futures_util::StreamExt;
 use retina::client::{Demuxed, Transport};
 use retina::codec::{CodecItem, ParametersRef, VideoFrame};
@@ -20,6 +21,9 @@ const DURACAO_CONTINUA: Duration = Duration::from_secs(10 * 60);
 const DURACAO_MANUAL: Duration = Duration::from_secs(60 * 60);
 /// Nunca enche o disco: abaixo disso, para de gravar.
 const FOLGA: u64 = 2 << 30;
+/// Ver `manter`.
+const QUEDAS_COM_SOM: u32 = 2;
+const SESSAO_CURTA: Duration = Duration::from_secs(30);
 const MANUAIS: &str = "Manuais";
 const CONTINUAS: &str = "Contínuas";
 const FORMATO_DATA: &str = "%Y-%m-%d %H-%M-%S";
@@ -39,6 +43,8 @@ pub struct Estado {
     pub manual: Option<u64>,
     pub continua: Option<u64>,
     pub erro: Option<String>,
+    /// A pessoa pediu som, mas esta câmera não o enviou.
+    pub mudo: bool,
 }
 
 fn travar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -122,6 +128,13 @@ struct Formato {
     descricao: Vec<u8>,
     largura: u16,
     altura: u16,
+    som: Option<som::Formato>,
+}
+
+enum Item {
+    Video(Quadro),
+    /// Instante no relógio do vídeo e os dados.
+    Som(i64, Vec<u8>),
 }
 
 struct Quadro {
@@ -160,7 +173,7 @@ impl Saida {
             }
         };
         travar(&disco.abertos).insert(caminho.clone());
-        let mp4 = Mp4::novo(arq, &f.descricao, f.largura, f.altura);
+        let mp4 = Mp4::novo(arq, &f.descricao, f.largura, f.altura, f.som.as_ref());
         if mp4.is_err() {
             travar(&disco.abertos).remove(&caminho);
         }
@@ -184,10 +197,17 @@ fn descrever(e: &io::Error) -> String {
 }
 
 /// Escreve os arquivos de uma câmera, fora das tarefas do vídeo: um disco lento não atrasa a imagem.
-fn escrever(nome: String, mut rx: mpsc::Receiver<Quadro>, quero: watch::Receiver<Quero>, estado: Arc<Mutex<Estado>>, disco: Arc<Disco>) {
+fn escrever(nome: String, mut rx: mpsc::Receiver<Item>, quero: watch::Receiver<Quero>, estado: Arc<Mutex<Estado>>, disco: Arc<Disco>) {
     let mut saidas: [Option<Saida>; 2] = [None, None];
     let mut formato = None;
-    while let Some(q) = rx.blocking_recv() {
+    while let Some(item) = rx.blocking_recv() {
+        let q = match item {
+            Item::Video(q) => q,
+            Item::Som(instante, dados) => {
+                saidas.iter_mut().flatten().for_each(|s| s.mp4.som(instante, &dados));
+                continue;
+            }
+        };
         let quero = quero.borrow().clone();
         let mudou = q.formato.is_some();
         formato = q.formato.or(formato);
@@ -226,22 +246,25 @@ fn escrever(nome: String, mut rx: mpsc::Receiver<Quadro>, quero: watch::Receiver
     (e.manual, e.continua) = (None, None);
 }
 
-fn preparar(sessao: &Demuxed, q: VideoFrame, tem_formato: &mut bool) -> Option<Quadro> {
+fn preparar(sessao: &Demuxed, q: VideoFrame, tem_formato: &mut bool, som: Option<&som::Formato>) -> Option<Quadro> {
     let mut formato = None;
     if !*tem_formato || q.has_new_parameters() {
         let ParametersRef::Video(p) = sessao.streams()[q.stream_id()].parameters()? else { return None };
         let (l, a) = p.pixel_dimensions();
         let descricao = p.mp4_sample_entry().build().ok()?;
-        formato = Some(Formato { descricao, largura: l.try_into().ok()?, altura: a.try_into().ok()? });
+        formato = Some(Formato { descricao, largura: l.try_into().ok()?, altura: a.try_into().ok()?, som: som.cloned() });
         *tem_formato = true;
     }
     Some(Quadro { formato, instante: q.timestamp().elapsed(), chave: q.is_random_access_point(), dados: q.into_data() })
 }
 
 /// Uma conexão, até cair ou ninguém mais querer gravar (`Ok`).
-async fn sessao(cam: &Camera, senha: &str, quero: &mut watch::Receiver<Quero>, tx: &mpsc::Sender<Quadro>) -> Result<(), Falha> {
+async fn sessao(cam: &Camera, senha: &str, quero: &mut watch::Receiver<Quero>, tx: &mpsc::Sender<Item>, com_som: bool, estado: &Mutex<Estado>) -> Result<(), Falha> {
     let sem_resposta = Falha::Outra("Sem resposta da câmera.");
-    let mut s = timeout(LIMITE, abrir(cam, Fluxo::Principal, senha, Transport::default())).await.map_err(|_| sem_resposta)??;
+    let abertura = abrir_com_som(cam, Fluxo::Principal, senha, Transport::default(), com_som);
+    let (mut s, som) = timeout(LIMITE, abertura).await.map_err(|_| sem_resposta)??;
+    travar(estado).mudo = cam.som && som.is_none();
+    let mut sincronia = Sincronia::default();
     let mut tem_formato = false;
     let mut prazo = tokio::time::Instant::now() + LIMITE;
     loop {
@@ -255,9 +278,25 @@ async fn sessao(cam: &Camera, senha: &str, quero: &mut watch::Receiver<Quero>, t
             r = tokio::time::timeout_at(prazo, s.next()) => match r {
                 Ok(Some(Ok(CodecItem::VideoFrame(q)))) => {
                     prazo = tokio::time::Instant::now() + LIMITE;
-                    if let Some(q) = preparar(&s, q, &mut tem_formato) {
+                    sincronia.chegou(false, q.timestamp().elapsed_secs());
+                    if let Some(q) = preparar(&s, q, &mut tem_formato, som.as_ref()) {
                         // Disco travado por muito tempo: derruba a conexão em vez de ocupar memória sem limite.
-                        tx.send_timeout(q, LIMITE).await.map_err(|_| Falha::Outra("O disco não está acompanhando o vídeo."))?;
+                        tx.send_timeout(Item::Video(q), LIMITE).await.map_err(|_| Falha::Outra("O disco não está acompanhando o vídeo."))?;
+                    }
+                }
+                Ok(Some(Ok(CodecItem::AudioFrame(a)))) => {
+                    let midia = a.timestamp().elapsed_secs();
+                    sincronia.chegou(true, midia);
+                    if let Some(t) = sincronia.no_video(midia).filter(|_| tem_formato) {
+                        let item = Item::Som((t * 90_000.0) as i64, a.data().to_vec());
+                        tx.send_timeout(item, LIMITE).await.map_err(|_| Falha::Outra("O disco não está acompanhando o vídeo."))?;
+                    }
+                }
+                Ok(Some(Ok(CodecItem::Rtcp(r)))) if som.is_some() => {
+                    let hora = r.pkts().next().and_then(|p| p.as_sender_report().ok().flatten()).map(|p| p.ntp_timestamp().0 as f64 / 2f64.powi(32));
+                    if let (Some(hora), Some(t)) = (hora, r.rtp_timestamp()) {
+                        let de_som = s.streams()[r.stream_id()].media() == "audio";
+                        sincronia.relatorio(de_som, hora, t.elapsed_secs());
                     }
                 }
                 Ok(Some(Ok(_))) => {}
@@ -269,6 +308,8 @@ async fn sessao(cam: &Camera, senha: &str, quero: &mut watch::Receiver<Quero>, t
 }
 
 async fn manter(cam: Camera, senha: String, fila: Arc<Fila>, mut quero: watch::Receiver<Quero>, estado: Arc<Mutex<Estado>>, disco: Arc<Disco>) {
+    // Quedas seguidas logo após conectar com som: a imagem vale mais, e a gravação segue sem ele.
+    let mut quedas = 0;
     loop {
         if quero.wait_for(|q| q.manual || q.continua).await.is_err() {
             return;
@@ -281,7 +322,13 @@ async fn manter(cam: Camera, senha: String, fila: Arc<Fila>, mut quero: watch::R
         let (tx, rx) = mpsc::channel(256);
         let (nome, q, e, d) = (nome_seguro(&cam.nome), quero.clone(), estado.clone(), disco.clone());
         let escritor = tokio::task::spawn_blocking(move || escrever(nome, rx, q, e, d));
-        let r = sessao(&cam, &senha, &mut quero, &tx).await;
+        let com_som = cam.som && quedas < QUEDAS_COM_SOM;
+        travar(&estado).mudo = cam.som && !com_som;
+        let inicio = Instant::now();
+        let r = sessao(&cam, &senha, &mut quero, &tx, com_som, &estado).await;
+        if com_som {
+            quedas = if r.is_err() && inicio.elapsed() < SESSAO_CURTA { quedas + 1 } else { 0 };
+        }
         drop(tx);
         let _ = escritor.await;
         match r {

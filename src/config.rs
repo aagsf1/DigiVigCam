@@ -37,6 +37,9 @@ pub struct Camera {
     /// Se a câmera se move, segundo a pessoa. Ausente nos cadastros anteriores à 0.8.5: ver `tem_ptz`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ptz: Option<bool>,
+    /// Gravar também o som. Desligado até a pessoa marcar.
+    #[serde(default)]
+    pub som: bool,
 }
 
 fn porta_padrao() -> u16 {
@@ -91,9 +94,9 @@ impl Camera {
         self.ptz.unwrap_or(self.familia != Familia::Ygtek)
     }
 
-    /// Igual em tudo o que afeta o vídeo e a gravação.
+    /// Igual em tudo o que afeta o vídeo. O som só afeta a gravação.
     pub fn mesma_conexao(&self, outra: &Camera) -> bool {
-        Camera { ptz: outra.ptz, ..self.clone() } == *outra
+        Camera { ptz: outra.ptz, som: outra.som, ..self.clone() } == *outra
     }
 
     pub fn validar(&self) -> Result<(), String> {

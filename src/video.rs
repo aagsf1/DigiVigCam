@@ -1,5 +1,6 @@
 //! Recebe o vídeo por RTSP, sem recodificar, e o entrega à tela com o menor atraso possível.
 use crate::config::{Camera, Familia, Fluxo};
+use crate::som;
 use bytes::{BufMut, Bytes, BytesMut};
 use futures_util::StreamExt;
 use retina::client::{Credentials, Demuxed, InitialTimestampPolicy, PlayOptions, Session, SessionOptions, SetupOptions, Transport};
@@ -271,6 +272,11 @@ fn tecnico(e: &retina::Error) -> String {
 }
 
 pub(crate) async fn abrir(cam: &Camera, fluxo: Fluxo, senha: &str, transporte: Transport) -> Result<Demuxed, Falha> {
+    Ok(abrir_com_som(cam, fluxo, senha, transporte, false).await?.0)
+}
+
+/// `som`: pede também a trilha de som, se a câmera tiver uma em G.711. Sem ela, segue só com o vídeo.
+pub(crate) async fn abrir_com_som(cam: &Camera, fluxo: Fluxo, senha: &str, transporte: Transport, som: bool) -> Result<(Demuxed, Option<som::Formato>), Falha> {
     let url = cam.endereco(fluxo, senha).map_err(|_| Falha::Outra("Endereço inválido."))?;
     let opcoes = SessionOptions::default()
         .creds(Some(Credentials { username: cam.usuario.clone(), password: senha.to_string() }))
@@ -281,10 +287,18 @@ pub(crate) async fn abrir(cam: &Camera, fluxo: Fluxo, senha: &str, transporte: T
         .iter()
         .position(|s| s.media() == "video" && matches!(s.encoding_name(), "h264" | "h265"))
         .ok_or(Falha::Outra("A câmera não oferece vídeo H.264 nem H.265."))?;
-    s.setup(i, SetupOptions::default().transport(transporte).frame_format(FrameFormat::MP4)).await.map_err(|e| traduzir(&e, false, &cam.usuario))?;
-    s.play(PlayOptions::default().initial_timestamp(InitialTimestampPolicy::Permissive))
+    s.setup(i, SetupOptions::default().transport(transporte.clone()).frame_format(FrameFormat::MP4)).await.map_err(|e| traduzir(&e, false, &cam.usuario))?;
+    let trilha = s.streams().iter().enumerate().filter(|_| som).find_map(|(n, t)| Some((n, som::Formato::da_trilha(t)?)));
+    let formato = match trilha {
+        Some((n, f)) => s.setup(n, SetupOptions::default().transport(transporte)).await.is_ok().then_some(f),
+        None => None,
+    };
+    // Com duas trilhas, a hora inicial informada pela câmera pode estar errada; `som::Sincronia` cuida disso.
+    let inicial = if formato.is_some() { InitialTimestampPolicy::Ignore } else { InitialTimestampPolicy::Permissive };
+    s.play(PlayOptions::default().initial_timestamp(inicial))
         .await
         .and_then(|s| s.demuxed())
+        .map(|s| (s, formato))
         .map_err(|e| traduzir(&e, false, &cam.usuario))
 }
 

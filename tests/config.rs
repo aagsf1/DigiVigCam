@@ -1,7 +1,7 @@
 use digivigcam::config::{Camera, Config, Familia, Fluxo};
 
 fn cam(familia: Familia, ip: &str) -> Camera {
-    Camera { id: 1, nome: "Portão".into(), ip: ip.parse().unwrap(), porta: 554, usuario: "ver".into(), familia, ptz: None }
+    Camera { id: 1, nome: "Portão".into(), ip: ip.parse().unwrap(), porta: 554, usuario: "ver".into(), familia, ptz: None, som: false }
 }
 
 #[test]
@@ -34,4 +34,7 @@ fn cadastro_antigo_sem_ptz_continua_abrindo() {
     };
     assert!(ler("uniview", "").tem_ptz() && ler("xiongmai", "").tem_ptz() && !ler("ygtek", "").tem_ptz());
     assert!(!ler("uniview", r#","ptz":false"#).tem_ptz() && ler("ygtek", r#","ptz":true"#).tem_ptz());
+    // O som só é gravado a pedido, e marcá-lo não refaz a conexão do vídeo.
+    let com_som = ler("uniview", r#","som":true"#);
+    assert!(!ler("uniview", "").som && com_som.som && com_som.mesma_conexao(&ler("uniview", "")));
 }

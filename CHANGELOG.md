@@ -2,6 +2,14 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.8.10 (2027-01-02)
+
+Feita com uma única mudança.
+
+- Novo: opção **Gravar o som** no cadastro de cada câmera, para as gravações pelo botão e contínuas. Vem desligada. O som vai para o arquivo como a câmera envia, em G.711, sem conversão: toca no VLC, mas pode ficar mudo em outros reprodutores.
+- Mudar a opção não interrompe o vídeo na tela; uma gravação em andamento continua em outro arquivo.
+- Se a câmera não tiver som em G.711, ou cair seguidamente ao enviá-lo, a gravação segue só com a imagem e mostra **(sem som)**.
+
 ## 0.8.8 (2027-01-02)
 
 Feita a partir da 0.8.6, só com mudanças nos controles sobre a imagem. A 0.8.7 não foi publicada.
