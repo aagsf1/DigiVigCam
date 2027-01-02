@@ -32,7 +32,7 @@ async fn senha_recusada_nao_e_repetida() {
             });
         }
     });
-    let cam = Camera { id: 1, nome: "Teste".into(), ip: "127.0.0.1".parse().unwrap(), porta, usuario: "ver".into(), familia: Familia::Uniview };
+    let cam = Camera { id: 1, nome: "Teste".into(), ip: "127.0.0.1".parse().unwrap(), porta, usuario: "ver".into(), familia: Familia::Uniview, ptz: None };
     let fila = Arc::new(Fila::default());
     tokio::time::timeout(Duration::from_secs(5), manter(cam, Fluxo::Secundario, "segredo".into(), fila.clone())).await.expect("deveria parar");
     assert_eq!(tentativas.load(Ordering::SeqCst), 1);
@@ -74,7 +74,7 @@ async fn sem_secundario_o_mosaico_pede_o_principal() {
             });
         }
     });
-    let cam = Camera { id: 1, nome: "Teste".into(), ip: "127.0.0.1".parse().unwrap(), porta, usuario: "ver".into(), familia: Familia::Ygtek };
+    let cam = Camera { id: 1, nome: "Teste".into(), ip: "127.0.0.1".parse().unwrap(), porta, usuario: "ver".into(), familia: Familia::Ygtek, ptz: None };
     let t = tokio::spawn(manter(cam, Fluxo::Secundario, "certa".into(), Arc::new(Fila::default())));
     for esperado in ["profile1", "profile0", "profile1"] {
         let (caminho, login) = tokio::time::timeout(Duration::from_secs(5), pedidos.recv()).await.unwrap().unwrap();

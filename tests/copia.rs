@@ -62,7 +62,10 @@ fn cam(id: u32, nome: &str, senha: &str) -> Value {
 async fn leva_tudo_para_outro_computador() {
     let a = pc();
     assert_eq!(a.post("/api/exportar", json!({ "senha": FRASE })).await.0, 400, "sem câmeras");
-    assert_eq!(a.post("/api/cameras", json!([cam(1, "Portão", "Ç@& #1"), cam(2, "Quintal", "")])).await.0, 200);
+    let mut fixa = cam(1, "Portão", "Ç@& #1");
+    fixa["ptz"] = json!(false);
+    assert_eq!(a.post("/api/cameras", json!([fixa, cam(2, "Quintal", "")])).await.0, 200);
+    assert_eq!(a.salvo.lock().unwrap().cameras[0].ptz, Some(false));
     let pasta = std::env::temp_dir().join("digivigcam-copia");
     assert_eq!(a.post("/api/gravacao/ajustes", json!({ "pasta": pasta, "limiteGb": 7, "continuas": [2] })).await.0, 200);
     assert_eq!(a.post("/api/exportar", json!({ "senha": "curta" })).await.0, 400);

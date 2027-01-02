@@ -2,6 +2,13 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.8.5 (2027-01-02)
+
+Feita a partir da 0.8.4, com uma única mudança.
+
+- Novo: opção **Tem PTZ (movimento)** no cadastro de cada câmera. Desmarcada, os controles de movimento não aparecem e o programa não consulta a câmera sobre eles. Mudar a opção não interrompe o vídeo nem a gravação.
+- Câmeras já cadastradas ou importadas da 0.8.4 vêm marcadas, menos as do tipo CareCam (YGTek), que o programa ainda não move. A opção vai no arquivo exportado.
+
 ## 0.8.4 (2027-01-02)
 
 - Novo: **Exportar e importar** as configurações, para usar as mesmas câmeras em outro computador. O arquivo leva o cadastro, as senhas das câmeras e os ajustes de gravação, cifrado com uma senha de pelo menos 12 caracteres escolhida na hora. Sem essa senha não há como abri-lo.

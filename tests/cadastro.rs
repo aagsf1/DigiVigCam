@@ -93,6 +93,19 @@ async fn login_recusado_so_se_repete_ao_salvar() {
         espera().await;
     }
     assert_eq!(logins.load(Ordering::SeqCst), 1);
+    // Sem PTZ, o programa não consulta a câmera; marcar ou desmarcar não refaz a conexão.
+    for tem in [false, true, false] {
+        let mut v: serde_json::Value = serde_json::from_str(&corpo).unwrap();
+        v[0]["ptz"] = tem.into();
+        v[0]["senha"] = "".into();
+        assert_eq!(c.atender("POST", "/api/cameras", v.to_string().as_bytes()).await.codigo, 200);
+        let r: serde_json::Value = serde_json::from_slice(&c.atender("GET", "/api/cameras", b"").await.corpo).unwrap();
+        assert_eq!(r[0]["ptz"], tem);
+        // Um pedido de movimento sem consulta prévia não chega à câmera: 404 sem PTZ, 502 com PTZ.
+        assert_eq!(c.atender("POST", "/api/ptz/1/0/0/0", b"").await.codigo, if tem { 502 } else { 404 });
+    }
+    espera().await;
+    assert_eq!(logins.load(Ordering::SeqCst), 1);
     c.atender("POST", "/api/cameras", corpo.as_bytes()).await;
     espera().await;
     assert_eq!(logins.load(Ordering::SeqCst), 2);

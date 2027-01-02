@@ -104,7 +104,7 @@ async fn dvrip_falso() -> (u16, Visto) {
 }
 
 fn ptz(senha: &str, onvif: u16, dvrip: Option<u16>) -> Ptz {
-    let cam = Camera { id: 1, nome: "x".into(), ip: "127.0.0.1".parse().unwrap(), porta: 554, usuario: "ver".into(), familia: Familia::Uniview };
+    let cam = Camera { id: 1, nome: "x".into(), ip: "127.0.0.1".parse().unwrap(), porta: 554, usuario: "ver".into(), familia: Familia::Uniview, ptz: None };
     Ptz::com_portas(cam, senha.into(), Portas { onvif: vec![onvif], dvrip })
 }
 

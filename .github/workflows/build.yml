@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: Publicar a versão se os testes passarem
+        type: boolean
+        default: true
 permissions:
   contents: write
 jobs:
@@ -47,6 +52,7 @@ jobs:
           path: dist/*.exe
           if-no-files-found: error
       - name: Publicar a versão
+        if: github.event_name == 'push' || inputs.publicar
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

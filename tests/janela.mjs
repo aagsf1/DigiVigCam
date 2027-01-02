@@ -46,6 +46,7 @@ try {
       document.querySelector('#form').requestSubmit();await new Promise(r=>setTimeout(r,6000))})()`);
     const lista = JSON.parse(await ev("fetch('/api/cameras').then(r=>r.text())"));
     conferir('senha guardada no Windows', lista[0]?.temSenha === true);
+    conferir('câmera nova vem marcada com PTZ', lista[0]?.ptz === true);
     const cfg = readFileSync(join(process.env.APPDATA, 'DigiVigCam', 'config.json'), 'utf8');
     conferir('cadastro salvo sem a senha', cfg.includes('Portão') && !cfg.includes('Ç@&') && !/senha/i.test(cfg));
     conferir('câmera desligada é avisada', (await ev('telas[0].aviso.textContent'))?.includes('Sem resposta'), await ev('telas[0].aviso.textContent'));

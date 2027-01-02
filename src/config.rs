@@ -34,6 +34,9 @@ pub struct Camera {
     pub porta: u16,
     pub usuario: String,
     pub familia: Familia,
+    /// Se a câmera se move, segundo a pessoa. Ausente nos cadastros anteriores à 0.8.5: ver `tem_ptz`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ptz: Option<bool>,
 }
 
 fn porta_padrao() -> u16 {
@@ -83,6 +86,16 @@ impl Config {
 }
 
 impl Camera {
+    /// Sem a informação, vale o que o programa fazia antes: só o tipo CareCam, que ele ainda não move, fica sem controles.
+    pub fn tem_ptz(&self) -> bool {
+        self.ptz.unwrap_or(self.familia != Familia::Ygtek)
+    }
+
+    /// Igual em tudo o que afeta o vídeo e a gravação.
+    pub fn mesma_conexao(&self, outra: &Camera) -> bool {
+        Camera { ptz: outra.ptz, ..self.clone() } == *outra
+    }
+
     pub fn validar(&self) -> Result<(), String> {
         if self.nome.trim().is_empty() {
             return Err("Dê um nome à câmera.".into());

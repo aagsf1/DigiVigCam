@@ -293,7 +293,7 @@ function mandarPtz(id, v) {
 async function mostrarPtz(tela) {
   $('#ptz').classList.remove('ativo'); avisarPtz('');
   // Com o login do vídeo recusado, não gasta outra tentativa na câmera.
-  if (!tela || tela.estado?.estado === 'senha') return;
+  if (!tela || !tela.cam.ptz || tela.estado?.estado === 'senha') return;
   let r;
   try { r = await (await fetch(`/api/ptz/${tela.cam.id}`)).json(); } catch { return; }
   if (ampliada() !== tela) return;
@@ -381,8 +381,11 @@ function linha(c) {
   const f = document.createElement('fieldset'); f.dataset.id = c.id;
   f.innerHTML = `<label>Nome<input name="nome" required maxlength="40"></label><label>IP na rede da casa<input name="ip" required placeholder="192.168.1.50"></label>
     <label>Tipo<select name="familia"><option value="uniview">Guard Home</option><option value="xiongmai">VMS (Xiongmai)</option><option value="ygtek">CareCam (YGTek)</option></select></label>
-    <label>Usuário<input name="usuario" required autocomplete="off"></label><label>Senha<input name="senha" type="password" autocomplete="new-password"></label><label class="ver"><input type="checkbox" class="mostrar">Mostrar senha</label><label class="ver"><input type="checkbox" class="sempre">Gravar continuamente</label><button type="button">Remover</button>`;
+    <label>Usuário<input name="usuario" required autocomplete="off"></label><label>Senha<input name="senha" type="password" autocomplete="new-password"></label><label class="ver"><input type="checkbox" class="mostrar">Mostrar senha</label><label class="ver" title="Desmarque nas câmeras fixas: os controles de movimento não aparecem"><input type="checkbox" name="ptz">Tem PTZ (movimento)</label><label class="ver"><input type="checkbox" class="sempre">Gravar continuamente</label><button type="button">Remover</button>`;
   for (const k of ['nome', 'ip', 'familia', 'usuario']) if (c[k]) $(`[name=${k}]`, f).value = c[k];
+  // Câmera nova: a marca acompanha o tipo até a pessoa mexer nela. O tipo CareCam ainda não é movido pelo programa.
+  const ptz = $('[name=ptz]', f), tipo = $('[name=familia]', f), sugerir = () => { ptz.checked = tipo.value !== 'ygtek'; };
+  if (c.ptz === undefined) { sugerir(); tipo.onchange = sugerir; ptz.onchange = () => { tipo.onchange = null; }; } else ptz.checked = c.ptz;
   f.dataset.porta = c.porta || 554;
   if (c.temSenha) $('[name=senha]', f).placeholder = 'já guardada';
   $('.mostrar', f).onchange = (e) => { $('[name=senha]', f).type = e.target.checked ? 'text' : 'password'; };
@@ -441,7 +444,7 @@ $('#form').onsubmit = async (e) => {
   e.preventDefault();
   const dados = [...document.querySelectorAll('fieldset')].map((f) => {
     const o = { id: +f.dataset.id, porta: +f.dataset.porta };
-    for (const i of f.querySelectorAll('[name]')) o[i.name] = i.name === 'senha' ? i.value : i.value.trim();
+    for (const i of f.querySelectorAll('[name]')) o[i.name] = i.type === 'checkbox' ? i.checked : i.name === 'senha' ? i.value : i.value.trim();
     return o;
   });
   const ajustes = { pasta: $('#g-pasta').value.trim(), limiteGb: +$('#g-limite').value, continuas: [...document.querySelectorAll('fieldset')].filter((f) => $('.sempre', f).checked).map((f) => +f.dataset.id) };

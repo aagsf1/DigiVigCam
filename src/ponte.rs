@@ -124,7 +124,7 @@ impl Central {
         let anterior = i.canais.remove(&cam.id);
         // Trocar só o vídeo não refaz a consulta de movimento.
         let ptz = anterior.as_ref().filter(|_| !login_novo).and_then(|c| c.ptz.clone());
-        let ptz = ptz.or_else(|| Some(Arc::new(Ptz::novo(cam.clone(), i.senhas.get(&cam.id)?.clone()))));
+        let ptz = ptz.or_else(|| Self::novo_ptz(i, cam));
         let fila = anterior.as_ref().map(|c| c.fila.clone()).unwrap_or_default();
         // Trocar o vídeo da tela não interrompe a gravação; um cadastro novo a reinicia.
         let gravador = anterior.and_then(|c| c.gravador.clone());
@@ -147,6 +147,11 @@ impl Central {
             }
         };
         i.canais.insert(cam.id, Canal { fila, fluxo, tarefa, ptz, gravador });
+    }
+
+    fn novo_ptz(i: &Interno, cam: &Camera) -> Option<Arc<Ptz>> {
+        let senha = i.senhas.get(&cam.id).filter(|_| cam.tem_ptz())?;
+        Some(Arc::new(Ptz::novo(cam.clone(), senha.clone())))
     }
 
     pub fn pasta(&self) -> PathBuf {
@@ -266,6 +271,7 @@ impl Central {
             .iter()
             .map(|c| {
                 let mut v = json!(c);
+                v["ptz"] = json!(c.tem_ptz());
                 v["temSenha"] = json!(i.senhas.contains_key(&c.id));
                 v
             })
@@ -299,9 +305,16 @@ impl Central {
                     i.senhas.insert(n.camera.id, n.senha.clone());
                 }
             }
-            if !n.senha.is_empty() || !antigas.contains(&n.camera) {
+            let antiga = antigas.iter().find(|a| a.mesma_conexao(&n.camera));
+            if !n.senha.is_empty() || antiga.is_none() {
                 let fluxo = i.canais.get(&n.camera.id).map_or(Fluxo::Secundario, |c| c.fluxo);
                 self.ligar(&mut i, &n.camera, fluxo, true);
+            } else if antiga.is_some_and(|a| a.tem_ptz() != n.camera.tem_ptz()) {
+                // Marcar ou desmarcar o PTZ não interrompe o vídeo nem a gravação.
+                let ptz = Self::novo_ptz(&i, &n.camera);
+                if let Some(c) = i.canais.get_mut(&n.camera.id) {
+                    c.ptz = ptz;
+                }
             }
         }
         Ok(())
@@ -418,7 +431,7 @@ impl Central {
             }
             ("GET" | "POST", ["api", "ptz", id, resto @ ..]) => {
                 let ptz = id.parse().ok().and_then(|id: u32| self.trava().canais.get(&id).and_then(|c| c.ptz.clone()));
-                let Some(ptz) = ptz else { return Resposta::erro(404, "Câmera não encontrada.") };
+                let Some(ptz) = ptz else { return Resposta::erro(404, "Câmera não encontrada ou sem PTZ.") };
                 // Velocidades em centésimos, de -100 a 100.
                 let v: Vec<f32> = resto.iter().filter_map(|n| n.parse::<i8>().ok()).map(|n| f32::from(n.clamp(-100, 100)) / 100.0).collect();
                 match (metodo, v.as_slice()) {
