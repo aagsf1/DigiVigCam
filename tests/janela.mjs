@@ -7,6 +7,11 @@ import { tmpdir } from 'node:os';
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const conferir = (nome, ok, extra = '') => { console.log(ok ? 'ok   ' : 'FALHA', nome, extra); if (!ok) process.exitCode = 1; };
+// Foto da tela inteira, guardada pelo fluxo de testes.
+const fotografar = (nome) => {
+  const foto = join(process.env.RUNNER_TEMP ?? tmpdir(), nome + '.png').replaceAll('\\', '/');
+  try { execSync(`powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $t=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $b=New-Object Drawing.Bitmap $t.Width,$t.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $b.Save('${foto}')"`); } catch (e) { console.log('sem foto da tela:', e.message); }
+};
 const app = spawn(process.argv[2], [], { stdio: 'ignore' });
 let saiu = null;
 app.on('exit', (c) => { saiu = c; });
@@ -81,9 +86,8 @@ try {
       && /"limiteGb": 5/.test(readFileSync(join(process.env.APPDATA, 'DigiVigCam', 'config.json'), 'utf8')));
     // A câmera que nunca respondeu vira um aviso do Windows poucos segundos depois do prazo inicial.
     for (let i = 0; i < 160 && !(await ev('window.avisos?.length')); i++) await espera(500);
-    const foto = join(process.env.RUNNER_TEMP ?? tmpdir(), 'aviso.png').replaceAll('\\', '/');
     await espera(1000);
-    try { execSync(`powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $t=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $b=New-Object Drawing.Bitmap $t.Width,$t.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $b.Save('${foto}')"`); } catch (e) { console.log('sem foto da tela:', e.message); }
+    fotografar('aviso');
     const avisos = await ev("(window.avisos??[]).join(' / ')");
     conferir('câmera fora do ar gera um aviso do Windows', /^true\|Portão está fora do ar\|Sem sinal desde \d\d:\d\d\.( A gravação dela está parada\.)?/.test(avisos) && !avisos.includes(' / '), avisos);
     // Exporta pela tela, apaga o cadastro e traz tudo de volta do arquivo gravado no disco.
@@ -91,6 +95,7 @@ try {
       f.senha.value=f.repetida.value='frase de teste 1';f.requestSubmit();
       for(let i=0;i<100&&!/gerado|problema/.test(f.querySelector('[role=status]').textContent+f.querySelector('[role=status]').className);i++)await new Promise(r=>setTimeout(r,200));
       return f.querySelector('[role=status]').textContent})()`);
+    if (!/gerado/.test(copia)) fotografar('exportar');
     const arquivo = join(process.env.USERPROFILE, 'Downloads', copia?.match(/DigiVigCam-\S+\.digivigcam/)?.[0] ?? 'nenhum');
     for (let i = 0; i < 20 && !existsSync(arquivo); i++) await espera(500);
     conferir('arquivo exportado em Downloads', existsSync(arquivo), copia);

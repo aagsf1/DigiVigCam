@@ -22,4 +22,9 @@ for ($i = 0; $i -lt 40; $i++) {
   }
   Start-Sleep -Milliseconds 500
 }
-'a janela Salvar como não apareceu'; exit 1
+'a janela Salvar como nao apareceu. Janelas abertas:'
+foreach ($j in $A::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
+  "  [$($j.Current.ClassName)] $($j.Current.Name)"
+  foreach ($f in $j.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) { "    [$($f.Current.ClassName)] $($f.Current.Name)" }
+}
+exit 1
