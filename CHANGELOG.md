@@ -2,6 +2,13 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.8.8 (2027-01-02)
+
+Feita a partir da 0.8.7, com uma única mudança.
+
+- Mudou: o botão **Gravar** passou para o canto inferior direito de cada câmera. Com o mouse parado ele some e, no mosaico, o **ponto vermelho** ocupa o lugar dele se a câmera estiver gravando. Ao mexer o mouse, o botão volta, como **Parar** na gravação manual.
+- O quadro de **Medir atraso** subiu um pouco para não cobrir o botão, e nomes longos de câmera são abreviados.
+
 ## 0.8.7 (2027-01-02)
 
 Feita a partir da 0.8.6, só com correções para a imagem ficar limpa com o mouse parado.

@@ -65,8 +65,9 @@ try {
     conferir('Esc na câmera volta ao mosaico em tela cheia', await cheia() && await ev('!ampliada()'));
     await tecla('Escape');
     conferir('Esc no mosaico volta à janela', !(await cheia()));
-    const ponto = (g) => ev(`(()=>{telas[0].mostrarGravacao(${g});return getComputedStyle(telas[0].ponto).display!=='none'})()`);
+    const ponto = (g) => ev(`(()=>{document.body.classList.add('limpa');telas[0].mostrarGravacao(${g});return getComputedStyle(telas[0].ponto).display!=='none'})()`);
     conferir('ponto de gravação no mosaico', !(await ponto('{}')) && await ponto('{manual:Date.now()}') && await ponto('{continua:Date.now()}') && !(await ponto('{pedida:true}')));
+    conferir('com o mouse em uso, o botão toma o lugar do ponto', await ev("(()=>{telas[0].mostrarGravacao({pedida:true,manual:Date.now()});revelar();return getComputedStyle(telas[0].ponto).display==='none'&&/^Parar/.test(telas[0].gravar.textContent)})()"));
     const g = JSON.parse(await ev("fetch('/api/gravacao/ajustes').then(r=>r.text())"));
     conferir('pasta e espaço das gravações', g.pasta.endsWith('\\DigiVigCam') && g.livreGb > 0, `${g.livreGb?.toFixed(1)} GB livres`);
     conferir('gravação contínua salva', (await ev("fetch('/api/gravacao/ajustes',{method:'POST',body:JSON.stringify({pasta:'',limiteGb:5,continuas:[telas[0].cam.id]})}).then(r=>r.status)")) === 200

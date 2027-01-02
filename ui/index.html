@@ -18,17 +18,17 @@
   .cam { position:relative; min-width:0; min-height:0; padding:0; border-radius:6px; overflow:hidden; background:#000; border:1px solid var(--borda) }
   .cam { container-type:size }
   .cam canvas { position:absolute; inset:0; margin:auto; width:min(100cqw, 100cqh * var(--prop, 1.7778)); aspect-ratio:var(--prop, 1.7778); object-fit:fill }
-  .cam .nome { position:absolute; left:8px; bottom:8px; padding:2px 8px; border-radius:4px; background:#000b; font-size:13px }
+  .cam .nome { position:absolute; left:8px; bottom:8px; max-width:calc(100% - 156px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:2px 8px; border-radius:4px; background:#000b; font-size:13px }
   .cam .ampliar { position:absolute; right:8px; top:8px; width:34px; height:34px; padding:7px; border-radius:6px; background:#000a; opacity:.75 }
   .cam .toque { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:6px; background:none } .cam .toque:focus-visible { outline-offset:-3px } .cam:hover { border-color:var(--destaque) }
-  .cam .gravar { position:absolute; left:8px; top:8px; display:flex; align-items:center; gap:7px; height:34px; padding:0 10px; border:0; background:#000a; font-size:13px; opacity:.75 } .cam .gravar::before { content:''; width:12px; height:12px; border-radius:50%; background:#e5534b }
+  .cam .gravar { position:absolute; right:8px; bottom:8px; display:flex; align-items:center; gap:7px; height:34px; padding:0 10px; border:0; background:#000a; font-size:13px; opacity:.75 } .cam .gravar::before { content:''; width:12px; height:12px; border-radius:50%; background:#e5534b }
   .cam .gravar:hover, .cam .gravar:focus-visible, .cam .gravar[aria-pressed=true] { opacity:1; color:var(--texto) } .cam .gravar[aria-pressed=true]::before { border-radius:2px }
   .cam .continua { position:absolute; right:50px; top:8px; height:34px; display:flex; align-items:center; gap:6px; padding:0 10px; border-radius:6px; background:#000a; font-size:13px } .cam .continua::before { content:''; width:8px; height:8px; border-radius:50%; background:#e5534b } .cam [hidden] { display:none !important }
   .cam .falha { position:absolute; left:8px; top:48px; max-width:70%; padding:4px 10px; border-radius:6px; background:#000c; color:var(--alerta); font-size:13px }
   .cam:hover .ampliar, .cam .toque:focus-visible ~ .ampliar { opacity:1; background:#000d; color:var(--destaque) }
   .cam .ampliar svg { width:100%; height:100%; display:block; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
   .cam .ampliar .sair, .ampliada .ampliar .entrar { display:none } .ampliada .ampliar .sair { display:block }
-  .cam .medidor { display:none; max-width:calc(100% - 16px); position:absolute; right:8px; bottom:8px; padding:6px 10px; border-radius:4px; background:#000c; font-size:13px; text-align:left; white-space:pre-line } body.medindo .medidor { display:block }
+  .cam .medidor { display:none; max-width:calc(100% - 16px); position:absolute; right:8px; bottom:50px; padding:6px 10px; border-radius:4px; background:#000c; font-size:13px; text-align:left; white-space:pre-line } body.medindo .medidor { display:block }
   .cam .aviso { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; background:#000a; color:var(--fraco); white-space:pre-line }
   .cam .aviso.problema { color:var(--alerta) } .cam .aviso:empty { display:none }
   body.foco header { display:none } body.foco main { padding:0; grid-template-columns:1fr !important } body.foco .cam { border:0; border-radius:0 } body.foco .cam:not(.ampliada) { display:none }
@@ -38,7 +38,7 @@
   #ptz p { margin:0; font-size:13px; color:var(--alerta) } #ptz p:empty { display:none } #ptz div:not([hidden]) ~ p { margin-top:6px }
   body.foco .cam .toque:focus-visible { outline:none } body.foco.limpa { cursor:none } body.foco.limpa .toque { cursor:none } body.limpa :is(.gravar, .continua, .ampliar, .nome, #ptz, #sair-cheia) { opacity:0 !important; pointer-events:none } body.limpa .cam:hover { border-color:var(--borda) }
   .cam :is(.gravar, .continua, .ampliar, .nome), #ptz { transition:opacity .2s }
-  .cam .ponto { position:absolute; right:10px; bottom:10px; width:12px; height:12px; border-radius:50%; background:#f0453c; box-shadow:0 0 0 2px #000a; pointer-events:none } body.foco .ponto { display:none } body.medindo:not(.foco) .medidor { right:30px; max-width:calc(100% - 38px) }
+  .cam .ponto { display:none; position:absolute; right:10px; bottom:10px; width:12px; height:12px; border-radius:50%; background:#f0453c; box-shadow:0 0 0 2px #000a; pointer-events:none } body.limpa:not(.foco) .ponto { display:block }
   body.cheia header { display:none } body.cheia main { padding:0; gap:2px } body.cheia .cam { border:0; border-radius:0 } body.cheia.limpa, body.cheia.limpa .toque { cursor:none }
   #sair-cheia { display:none; position:fixed; left:50%; bottom:44px; transform:translateX(-50%); background:#000c; transition:opacity .2s } body.cheia:not(.foco) #sair-cheia { display:block }
   #vazio { margin:auto; text-align:center; color:var(--fraco) }
