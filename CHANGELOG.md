@@ -2,9 +2,9 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
-## 0.8.13 (2027-01-02)
+## 0.8.14 (2027-01-02)
 
-Feita a partir da 0.8.12, com uma única mudança.
+Feita a partir da 0.8.12, com uma única mudança. O número 0.8.13 foi pulado e não existe como versão.
 
 - Mudou: o alto da tela passou de seis para **quatro botões**: **Tela cheia**, **Gravações** (antes, Abrir gravações), **Câmeras** e **Ferramentas**. O menu Ferramentas reúne **Testar transmissão**, **Medir atraso** e **Exportar e importar**. Nenhuma função foi retirada, e as teclas F11 e M continuam valendo.
 
