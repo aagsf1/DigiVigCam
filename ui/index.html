@@ -41,6 +41,9 @@
   .cam .ponto { display:none; position:absolute; right:10px; bottom:10px; width:12px; height:12px; border-radius:50%; background:#f0453c; box-shadow:0 0 0 2px #000a; pointer-events:none } body.limpa:not(.foco) .ponto { display:block }
   body.cheia header { display:none } body.cheia main { padding:0; gap:2px } body.cheia .cam { border:0; border-radius:0 } body.cheia.limpa, body.cheia.limpa .toque { cursor:none }
   #sair-cheia { display:none; position:fixed; left:50%; bottom:44px; transform:translateX(-50%); background:#000c; transition:opacity .2s } body.cheia:not(.foco) #sair-cheia { display:block }
+  #menu { inset:auto; margin:0; min-width:230px; padding:5px; background:var(--peca); color:var(--texto); border:1px solid var(--borda); border-radius:8px; box-shadow:0 8px 24px #000a } #menu hr { border:0; border-top:1px solid var(--borda); margin:5px 0 }
+  #menu button { display:flex; align-items:center; width:100%; padding:7px 12px 7px 0; border:0; background:none; text-align:left } #menu button::before { content:''; width:30px; text-align:center; color:var(--destaque) } #menu [aria-checked=true]::before { content:'✓' } #menu button:hover, #menu button:focus-visible { background:#2a3337 } #menu button:focus-visible { outline-offset:-2px }
+  #menu kbd { font:inherit; font-size:13px; color:var(--fraco); margin-left:auto } body:has(#menu:popover-open) main { pointer-events:none }
   #vazio { margin:auto; text-align:center; color:var(--fraco) }
   dialog { width:min(820px,94vw); max-height:90vh; background:var(--fundo); color:var(--texto); border:1px solid var(--borda); border-radius:10px; padding:20px } dialog::backdrop { background:#000a }
   fieldset { border:1px solid var(--borda); border-radius:8px; margin:0 0 12px; padding:12px; display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:10px; align-items:end }
@@ -55,7 +58,8 @@
 </style>
 </head>
 <body>
-<header><h1>DigiVigCam <small>{{VERSAO}}</small></h1><div class="acoes"><button id="medir" aria-pressed="false" title="Tecla M">Medir atraso</button><button id="testar">Testar transmissão</button><button id="pasta">Abrir gravações</button><button id="cheia" title="Tecla F11">Tela cheia</button><button id="copia-abrir">Exportar e importar</button><button id="abrir">Câmeras</button></div></header>
+<header><h1>DigiVigCam <small>{{VERSAO}}</small></h1><div class="acoes"><button id="cheia" title="Tecla F11">Tela cheia</button><button id="pasta" title="Abrir a pasta das gravações">Gravações</button><button id="abrir">Câmeras</button><button id="ferramentas" popovertarget="menu" aria-haspopup="menu">Ferramentas <span aria-hidden="true">▾</span></button></div>
+  <div id="menu" popover role="menu" aria-labelledby="ferramentas"><button id="testar" role="menuitem" autofocus>Testar transmissão</button><button id="medir" role="menuitemcheckbox" aria-checked="false">Medir atraso <kbd>M</kbd></button><hr><button id="copia-abrir" role="menuitem">Exportar e importar</button></div></header>
 <main id="mosaico"></main>
 <button type="button" id="sair-cheia" title="Esc ou F11">Sair da tela cheia</button>
 <section id="ptz" aria-label="Movimento da câmera">
@@ -258,6 +262,7 @@ function ampliar(tela) {
 const mosaicoCheio = () => document.body.classList.contains('cheia');
 const ajustarJanela = () => window.ipc?.postMessage(ampliada() || mosaicoCheio() ? 'tela-cheia' : 'janela');
 function encherMosaico(sim) {
+  fecharMenu();
   document.body.classList.toggle('cheia', sim);
   if (ampliada()) ampliar(null); else { revelar(); ajustarJanela(); }
 }
@@ -351,9 +356,25 @@ addEventListener('keyup', (e) => { if (e.code === teclaPtz) { teclaPtz = null; s
 addEventListener('blur', soltarPtz);
 document.addEventListener('visibilitychange', () => { if (document.hidden) soltarPtz(); });
 function alternarMedidor() {
-  $('#medir').setAttribute('aria-pressed', document.body.classList.toggle('medindo'));
+  $('#medir').setAttribute('aria-checked', document.body.classList.toggle('medindo'));
 }
 $('#medir').onclick = alternarMedidor;
+// Menu Ferramentas. O navegador o fecha com Esc ou com um clique fora; aqui ficam a posição e as setas do teclado.
+const fecharMenu = () => { if ($('#menu').matches(':popover-open')) $('#menu').hidePopover(); };
+$('#menu').addEventListener('beforetoggle', (e) => {
+  if (e.newState !== 'open') return;
+  const b = $('#ferramentas').getBoundingClientRect();
+  $('#menu').style.top = b.bottom + 4 + 'px'; $('#menu').style.right = document.documentElement.clientWidth - b.right + 'px';
+});
+// Fecha antes de agir, para o foco voltar ao botão quando a janela aberta pelo item for fechada.
+$('#menu').addEventListener('click', (e) => { if (e.target.closest('button')) fecharMenu(); }, true);
+$('#menu').addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') return fecharMenu();
+  const itens = [...document.querySelectorAll('#menu button')], n = itens.length, i = itens.indexOf(document.activeElement);
+  const vai = { ArrowDown: (i + 1) % n, ArrowUp: (Math.max(i, 0) + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+  if (vai !== undefined) { e.preventDefault(); itens[vai].focus(); }
+});
+addEventListener('resize', fecharMenu);
 setInterval(() => telas.forEach((t) => { if (t.estado?.estado === 'erro') t.mostrarEstado(); }), 1000);
 setInterval(() => { if (document.body.classList.contains('medindo')) telas.forEach((t) => t.medir()); }, 1000);
 let testando = false;

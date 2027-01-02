@@ -47,6 +47,18 @@ try {
     console.log('info  H.265 nesta máquina:', await ev("VideoDecoder.isConfigSupported({codec:'hvc1.1.6.L93.B0'}).then(r=>r.supported)"));
     const busca = await ev("fetch('/api/busca').then(async r=>r.status+' '+await r.text())");
     conferir('busca na rede termina', /^(200 \[|503 )/.test(busca ?? ''), busca);
+    const menu = JSON.parse(await ev(`(async()=>{const q=(s)=>document.querySelector(s),aberto=()=>q('#menu').matches(':popover-open'),r={};
+      r.botoes=[...document.querySelectorAll('header .acoes button')].map((b)=>b.innerText.trim()).join('|');r.fechado=!aberto();
+      q('#ferramentas').click();r.abriu=aberto();r.itens=[...document.querySelectorAll('#menu button')].map((b)=>b.id).join('|');
+      const m=q('#menu').getBoundingClientRect();r.naTela=m.left>=0&&m.right<=innerWidth&&m.bottom<=innerHeight&&m.top>=q('#ferramentas').getBoundingClientRect().bottom;
+      q('#medir').click();r.mede=!aberto()&&document.body.classList.contains('medindo')&&q('#medir').getAttribute('aria-checked')==='true';
+      q('#medir').click();r.para=!document.body.classList.contains('medindo');
+      q('#ferramentas').click();await new Promise((r)=>setTimeout(r,500));return JSON.stringify(r)})()`));
+    fotografar('menu');
+    await ev("document.querySelector('#menu').hidePopover()");
+    conferir('botões do cabeçalho', menu.botoes === 'Tela cheia|Gravações|Câmeras|Ferramentas ▾', menu.botoes);
+    conferir('menu Ferramentas', menu.fechado && menu.abriu && menu.naTela && menu.itens === 'testar|medir|copia-abrir', JSON.stringify(menu));
+    conferir('Medir atraso liga e desliga pelo menu', menu.mede && menu.para);
     // Cadastra pelo formulário, como a pessoa faria. Nada responde em 127.0.0.1:554.
     await ev(`(async()=>{document.querySelector('#abrir').click();await new Promise(r=>setTimeout(r,500));
       const f=document.querySelector('fieldset');for(const [k,v] of Object.entries({nome:'Portão',ip:'127.0.0.1',usuario:'ver',senha:'Ç@& #1'}))f.querySelector('[name='+k+']').value=v;
