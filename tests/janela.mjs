@@ -90,8 +90,8 @@ try {
     fotografar('aviso');
     const avisos = await ev("(window.avisos??[]).join(' / ')");
     conferir('câmera fora do ar gera um aviso do Windows', /^true\|Portão está fora do ar\|Sem sinal desde \d\d:\d\d\.( A gravação dela está parada\.)?/.test(avisos) && !avisos.includes(' / '), avisos);
-    // Exporta pela tela, apaga o cadastro e traz tudo de volta do arquivo gravado no disco.
-    const copia = await ev(`(async()=>{document.querySelector('#copia-abrir').click();const f=document.querySelector('#exportar');
+    // Sem a janela de escolha, o arquivo vai para Downloads. Exporta, apaga o cadastro e traz tudo de volta do disco.
+    const copia = await ev(`(async()=>{window.escolher=showSaveFilePicker;window.showSaveFilePicker=undefined;document.querySelector('#copia-abrir').click();const f=document.querySelector('#exportar');
       f.senha.value=f.repetida.value='frase de teste 1';f.requestSubmit();
       for(let i=0;i<100&&!/gerado|problema/.test(f.querySelector('[role=status]').textContent+f.querySelector('[role=status]').className);i++)await new Promise(r=>setTimeout(r,200));
       return f.querySelector('[role=status]').textContent})()`);
@@ -101,11 +101,15 @@ try {
     conferir('arquivo exportado em Downloads', existsSync(arquivo), copia);
     const bytes = existsSync(arquivo) ? readFileSync(arquivo) : Buffer.alloc(0);
     conferir('arquivo não mostra nome, IP nem senha', bytes.length > 0 && !['Portão', '127.0.0.1', 'Ç@& #1'].some((t) => bytes.includes(t)));
-    // O mesmo, agora com um clique de verdade: a janela "Salvar como" abre, e a pessoa escolhe ou cancela.
+    await ev('void (window.showSaveFilePicker=window.escolher)');
+    // O mesmo, com a janela "Salvar como" de verdade: a pessoa escolhe ou cancela.
     const destino = join(tmpdir(), 'escolhido.digivigcam');
     rmSync(destino, { force: true });
     const salvarComo = async (acao) => {
       await ev("(()=>{const f=document.querySelector('#exportar');f.senha.value=f.repetida.value='frase de teste 1';f.querySelector('button').click()})()", true);
+      await espera(2000);
+      const responde = await ev("Promise.race([fetch('/api/cameras').then((r)=>r.status),new Promise((r)=>setTimeout(r,5000,'parado'))])");
+      conferir('o programa segue respondendo com a janela aberta', responde === 200, responde);
       try { console.log(execSync(`powershell -NoProfile -ExecutionPolicy Bypass -File tests/salvar-como.ps1 ${acao} "${destino}"`, { encoding: 'utf8', timeout: 40000 }).trim()); } catch (e) { console.log(String(e.stdout ?? e)); }
       const texto = () => ev("document.querySelector('#exportar [role=status]').textContent");
       for (let i = 0; i < 20 && /^(Aguarde…)?$/.test(await texto() ?? ''); i++) await espera(500);
