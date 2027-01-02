@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
@@ -28,6 +28,8 @@ pub trait Cofre: Send + Sync {
     fn apagar(&self, id: u32);
 }
 
+/// Pergunta onde salvar, a partir de um nome sugerido. `Ok(None)`: a pessoa cancelou.
+type Escolher = Box<dyn Fn(&str) -> Result<Option<PathBuf>, String> + Send + Sync>;
 type Gravar = Box<dyn Fn(&Config) -> Result<(), String> + Send + Sync>;
 
 struct Canal {
@@ -60,6 +62,7 @@ pub struct Central {
     interno: Mutex<Interno>,
     cofre: Box<dyn Cofre>,
     gravar: Gravar,
+    escolher: OnceLock<Arc<Escolher>>,
     pasta_padrao: PathBuf,
     disco: Arc<Disco>,
     vigia: Mutex<(Vigia, Option<Instant>)>,
@@ -103,6 +106,9 @@ struct PedidoCopia {
     /// Só ao importar, em base64.
     #[serde(default)]
     arquivo: String,
+    /// Só ao exportar: nome sugerido.
+    #[serde(default)]
+    nome: String,
 }
 
 /// Derivar a chave ocupa o processador por um instante; não pode segurar o vídeo.
@@ -113,7 +119,7 @@ async fn a_parte<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send
 impl Central {
     pub fn nova(cfg: Config, cofre: Box<dyn Cofre>, gravar: Gravar, pasta_padrao: PathBuf, rt: Handle) -> Arc<Self> {
         let senhas = cfg.cameras.iter().filter_map(|c| Some((c.id, cofre.ler(c.id)?))).collect();
-        let c = Arc::new(Self { interno: Mutex::new(Interno { cfg, senhas, canais: HashMap::new(), pausado: false }), cofre, gravar, pasta_padrao, disco: Arc::default(), vigia: Mutex::default(), rt });
+        let c = Arc::new(Self { interno: Mutex::new(Interno { cfg, senhas, canais: HashMap::new(), pausado: false }), cofre, gravar, escolher: OnceLock::new(), pasta_padrao, disco: Arc::default(), vigia: Mutex::default(), rt });
         let cams = c.trava().cfg.cameras.clone();
         for cam in cams {
             c.ligar(&mut c.trava(), &cam, Fluxo::Secundario, true);
@@ -382,7 +388,12 @@ impl Central {
         Ok(())
     }
 
-    async fn exportar(&self, corpo: &[u8]) -> Result<Vec<u8>, String> {
+    pub fn definir_escolha(&self, f: Escolher) {
+        let _ = self.escolher.set(Arc::new(f));
+    }
+
+    /// Grava onde a pessoa escolher. Sem como perguntar, devolve o arquivo para a tela baixar.
+    async fn exportar(&self, corpo: &[u8]) -> Result<Resposta, String> {
         let p: PedidoCopia = serde_json::from_slice(corpo).map_err(|_| "Pedido inválido.")?;
         let copia = {
             let i = self.trava();
@@ -393,7 +404,19 @@ impl Central {
             return Err("Não há câmeras cadastradas para exportar.".into());
         }
         let texto = serde_json::to_vec(&copia).map_err(|_| "Não foi possível montar o arquivo.")?;
-        a_parte(move || crate::copia::fechar(&texto, &p.senha)).await
+        let senha = p.senha;
+        let arquivo = a_parte(move || crate::copia::fechar(&texto, &senha)).await?;
+        let baixar = |corpo| Resposta { codigo: 200, tipo: "application/octet-stream", corpo };
+        let Some(escolher) = self.escolher.get().cloned() else { return Ok(baixar(arquivo)) };
+        match a_parte(move || escolher(&p.nome)).await {
+            Ok(Some(destino)) => {
+                let d = destino.clone();
+                a_parte(move || std::fs::write(&d, &arquivo).map_err(|e| format!("Não foi possível gravar o arquivo nesse local: {e}"))).await?;
+                Ok(Resposta::json(json!({ "salvo": destino })))
+            }
+            Ok(None) => Ok(Resposta::json(json!({ "salvo": null }))),
+            Err(_) => Ok(baixar(arquivo)),
+        }
     }
 
     /// Substitui todo o cadastro pelo do arquivo. Só mexe em algo depois de o arquivo inteiro ser conferido.
@@ -456,10 +479,7 @@ impl Central {
                 Ok(()) => ok(),
                 Err(e) => Resposta::erro(400, &e),
             },
-            ("POST", ["api", "exportar"]) => match self.exportar(corpo).await {
-                Ok(b) => Resposta { codigo: 200, tipo: "application/octet-stream", corpo: b },
-                Err(e) => Resposta::erro(400, &e),
-            },
+            ("POST", ["api", "exportar"]) => self.exportar(corpo).await.unwrap_or_else(|e| Resposta::erro(400, &e)),
             ("POST", ["api", "importar"]) => self.importar(corpo).await.unwrap_or_else(|e| Resposta::erro(400, &e)),
             ("GET", ["api", "busca"]) => match crate::busca::buscar().await {
                 Ok(l) => Resposta::json(json!(l)),

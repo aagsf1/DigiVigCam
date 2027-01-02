@@ -1,6 +1,7 @@
 //! Aplicativo do Windows: uma janela com a tela em HTML dentro do WebView2.
 mod bandeja;
 mod cofre;
+mod escolha;
 mod inicio;
 
 use digivigcam::config::Config;
@@ -13,7 +14,7 @@ use std::rc::Rc;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use tao::platform::windows::{EventLoopBuilderExtWindows, IconExtWindows, WindowBuilderExtWindows};
+use tao::platform::windows::{EventLoopBuilderExtWindows, IconExtWindows, WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Fullscreen, Icon, WindowBuilder};
 use windows::core::{w, HSTRING};
 use windows::Win32::System::Power::{SetThreadExecutionState, ES_SYSTEM_REQUIRED};
@@ -126,6 +127,9 @@ fn iniciar(oculto: bool) -> Result<(), String> {
         .with_visible(!oculto)
         .build(&eventos)
         .map_err(|e| e.to_string())?;
+
+    let dona = janela.hwnd() as isize;
+    dono.definir_escolha(Box::new(move |nome| escolha::salvar_como(dona, nome)));
 
     let mut contexto = WebContext::new(Some(pasta(dirs::data_local_dir()).join("webview")));
     let alca = rt.handle().clone();

@@ -113,3 +113,28 @@ async fn pasta_que_nao_existe_no_destino_volta_ao_padrao() {
     let g = b.salvo.lock().unwrap().gravacao.clone();
     assert_eq!((g.pasta, g.limite_gb), (None, 7));
 }
+
+#[tokio::test]
+async fn grava_onde_a_pessoa_escolher() {
+    let pasta = std::env::temp_dir().join(format!("digivigcam-escolha-{}", std::process::id()));
+    std::fs::create_dir_all(&pasta).unwrap();
+    let a = pc();
+    a.post("/api/cameras", json!([cam(1, "Portão", "x")])).await;
+    let p = pasta.clone();
+    a.central.definir_escolha(Box::new(move |nome| match nome {
+        "cancelar" => Ok(None),
+        "sem-janela" => Err("falhou".into()),
+        n => Ok(Some(p.join(n))),
+    }));
+    let exportar = |nome: &'static str| a.post("/api/exportar", json!({ "senha": FRASE, "nome": nome }));
+    let (codigo, r) = exportar("minha.digivigcam").await;
+    let destino = pasta.join("minha.digivigcam");
+    assert_eq!((codigo, serde_json::from_slice::<Value>(&r).unwrap()), (200, json!({ "salvo": destino })));
+    assert_eq!(pc().importar(&std::fs::read(&destino).unwrap(), FRASE).await.0, 200);
+    assert_eq!(exportar("cancelar").await, (200, br#"{"salvo":null}"#.to_vec()));
+    assert_eq!(exportar("nao/existe").await.0, 400);
+    // Sem janela, a tela recebe o arquivo e o baixa.
+    assert_eq!(pc().importar(&exportar("sem-janela").await.1, FRASE).await.0, 200);
+    assert_eq!(std::fs::read_dir(&pasta).unwrap().count(), 1);
+    std::fs::remove_dir_all(&pasta).unwrap();
+}
