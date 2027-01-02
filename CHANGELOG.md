@@ -2,6 +2,12 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.8.4 (2027-01-02)
+
+- Novo: **Exportar e importar** as configurações, para usar as mesmas câmeras em outro computador. O arquivo leva o cadastro, as senhas das câmeras e os ajustes de gravação, cifrado com uma senha de pelo menos 12 caracteres escolhida na hora. Sem essa senha não há como abri-lo.
+- Importar substitui o cadastro do computador de destino. Se a pasta das gravações do arquivo não existir nele, vale a pasta padrão.
+- As gravações e a opção **Iniciar com o Windows** não vão no arquivo.
+
 ## 0.8.3 (2027-01-01)
 
 Feita a partir da 0.8.2, com uma única mudança.

@@ -48,12 +48,13 @@
   textarea { width:100%; font:13px/1.5 Consolas,monospace; color:var(--texto); background:var(--peca); border:1px solid var(--borda); border-radius:6px; padding:10px; margin-bottom:12px; resize:vertical }
   #busca { border:1px solid var(--destaque); border-radius:8px; padding:12px; margin:0 0 12px } #busca h3 { font-size:15px; margin:0 0 6px } #busca p { margin:0; font-size:13px; color:var(--fraco) } #achadas { list-style:none; margin:0; padding:0 } #achadas li { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:8px } #achadas small { display:block }
   #gravacao { border-top:1px solid var(--borda); padding-top:12px } #gravacao h3 { font-size:15px; margin:0 0 8px } #gravacao .campos { display:grid; grid-template-columns:2fr 1fr; gap:10px; align-items:end } #g-uso { font-size:13px; color:var(--fraco); margin:8px 0 }
+  #copia form { border-top:1px solid var(--borda); padding:12px 0 } #copia h3 { font-size:15px; margin:0 0 6px } #copia p { margin:0 0 10px; font-size:13px; color:var(--fraco) } #copia .campos { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px } #copia p.problema { color:var(--alerta) } #copia p:empty { display:none }
   .ver { display:flex; align-items:center; gap:8px; padding-bottom:8px } .ver input { width:auto }
   .acoes { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap } #erro { color:var(--alerta); min-height:1.5em; margin:4px 0 8px }
 </style>
 </head>
 <body>
-<header><h1>DigiVigCam</h1><div class="acoes"><button id="medir" aria-pressed="false" title="Tecla M">Medir atraso</button><button id="testar">Testar transmissão</button><button id="pasta">Abrir gravações</button><button id="cheia" title="Tecla F11">Tela cheia</button><button id="abrir">Câmeras</button></div></header>
+<header><h1>DigiVigCam</h1><div class="acoes"><button id="medir" aria-pressed="false" title="Tecla M">Medir atraso</button><button id="testar">Testar transmissão</button><button id="pasta">Abrir gravações</button><button id="cheia" title="Tecla F11">Tela cheia</button><button id="copia-abrir">Exportar e importar</button><button id="abrir">Câmeras</button></div></header>
 <main id="mosaico"></main>
 <button type="button" id="sair-cheia" title="Esc ou F11">Sair da tela cheia</button>
 <section id="ptz" aria-label="Movimento da câmera">
@@ -76,6 +77,18 @@
   <h2 id="titulo-teste">Teste de transmissão</h2>
   <p id="andamento" role="status"></p><textarea id="resultado" readonly rows="16" aria-label="Resultado"></textarea>
   <div class="acoes"><button id="copiar" class="principal">Copiar resultado</button><button id="fechar-teste">Fechar</button></div>
+</dialog>
+<dialog id="copia" aria-labelledby="titulo-copia">
+  <h2 id="titulo-copia">Exportar e importar</h2>
+  <form id="exportar"><h3>Exportar deste computador</h3>
+    <p>Gera um arquivo com as câmeras, as senhas delas e os ajustes de gravação, cifrado com a senha que você escolher aqui. Se esquecê-la, não há como abrir o arquivo.</p>
+    <div class="campos"><label>Senha do arquivo (mínimo de 12 caracteres)<input name="senha" type="password" minlength="12" required autocomplete="new-password"></label><label>Repita a senha<input name="repetida" type="password" required autocomplete="new-password"></label></div>
+    <p role="status"></p><div class="acoes"><button class="principal">Exportar</button></div></form>
+  <form id="importar"><h3>Importar neste computador</h3>
+    <p id="troca"></p>
+    <div class="campos"><label>Arquivo exportado<input name="arquivo" type="file" accept=".digivigcam" required></label><label>Senha do arquivo<input name="senha" type="password" required autocomplete="new-password"></label></div>
+    <p role="status"></p><div class="acoes"><button class="principal"></button></div></form>
+  <div class="acoes"><button type="button" id="fechar-copia">Fechar</button></div>
 </dialog>
 <dialog id="cadastro" aria-labelledby="titulo">
   <h2 id="titulo">Câmeras <small>DigiVigCam {{VERSAO}}</small></h2>
@@ -437,6 +450,50 @@ $('#form').onsubmit = async (e) => {
   if (!r.ok) { $('#erro').textContent = (await r.json()).erro; return; }
   $('#cadastro').close(); carregar();
 };
+// Cópia das configurações: o programa cifra e decifra; aqui só passam a senha digitada e o arquivo já cifrado.
+function avisarCopia(f, texto, problema) { const p = $('[role=status]', f); p.textContent = texto; p.classList.toggle('problema', !!problema); }
+function mostrarTroca() {
+  const n = telas.length, quantas = n === 1 ? 'a câmera cadastrada' : `as ${n} câmeras cadastradas`;
+  $('#troca').textContent = n ? `Atenção: importar substitui ${quantas} neste computador, com as senhas e os ajustes de gravação. Os vídeos já gravados não são apagados.` : 'Traz as câmeras, as senhas e os ajustes de gravação do outro computador.';
+  $('#troca').classList.toggle('problema', n > 0);
+  $('#importar button').textContent = n ? 'Substituir e importar' : 'Importar';
+}
+$('#copia-abrir').onclick = () => { mostrarTroca(); $('#copia').showModal(); };
+$('#fechar-copia').onclick = () => $('#copia').close();
+$('#copia').addEventListener('close', () => { for (const f of [$('#exportar'), $('#importar')]) { f.reset(); avisarCopia(f, ''); } });
+function aoEnviarCopia(f, fazer) {
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const b = $('button', f);
+    b.disabled = true; avisarCopia(f, 'Aguarde…');
+    try { avisarCopia(f, ...await fazer(f.elements)); } catch (x) { avisarCopia(f, x.message, true); }
+    b.disabled = false;
+  };
+}
+const conferirCopia = async (r) => { if (!r.ok) throw new Error((await r.json()).erro); return r; };
+aoEnviarCopia($('#exportar'), async (c) => {
+  if (c.senha.value !== c.repetida.value) throw new Error('As duas senhas não são iguais.');
+  const url = URL.createObjectURL(await (await conferirCopia(await post('/api/exportar', { senha: c.senha.value }))).blob());
+  const d = new Date(), dia = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  const a = Object.assign(document.createElement('a'), { href: url, download: `DigiVigCam-${dia}.digivigcam` });
+  a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  $('#exportar').reset();
+  return [`Arquivo ${a.download} gerado na pasta Downloads. Leve-o ao outro computador e importe-o por esta mesma tela.`];
+});
+aoEnviarCopia($('#importar'), async (c) => {
+  const arquivo = await new Promise((r, falha) => {
+    const l = new FileReader();
+    l.onload = () => r(l.result.split(',')[1] || ''); l.onerror = () => falha(new Error('Não foi possível ler o arquivo.'));
+    l.readAsDataURL(c.arquivo.files[0]);
+  });
+  const r = await (await conferirCopia(await post('/api/importar', { senha: c.senha.value, arquivo }))).json();
+  $('#importar').reset(); await carregar(); mostrarTroca();
+  const avisos = [];
+  if (r.semSenha.length) avisos.push(`Sem senha no arquivo, informe em Câmeras: ${r.semSenha.join(', ')}.`);
+  if (r.naoGuardadas.length) avisos.push(`O Windows não guardou a senha, informe de novo em Câmeras: ${r.naoGuardadas.join(', ')}.`);
+  if (r.pastaTrocada) avisos.push('A pasta das gravações do outro computador não pôde ser usada neste; vale a pasta padrão.');
+  return [`${r.cameras === 1 ? '1 câmera importada' : r.cameras + ' câmeras importadas'}. ${avisos.join(' ')}`, avisos.length > 0];
+});
 carregar();
 </script>
 </body>

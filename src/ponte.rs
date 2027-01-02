@@ -5,7 +5,8 @@ use crate::gravacao::{livre, ocupado, Disco, Gravador, Quero};
 use crate::onvif::Movimento;
 use crate::ptz::Ptz;
 use crate::video::{manter, Fila};
-use serde::Deserialize;
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -74,13 +75,33 @@ impl Resposta {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct Salvar {
     #[serde(flatten)]
     camera: Camera,
     /// Ausente ou vazia: mantém a senha já guardada.
     #[serde(default)]
     senha: String,
+}
+
+/// Conteúdo do arquivo de cópia, antes de cifrar.
+#[derive(Serialize, Deserialize)]
+struct Copia {
+    cameras: Vec<Salvar>,
+    gravacao: Gravacao,
+}
+
+#[derive(Deserialize)]
+struct PedidoCopia {
+    senha: String,
+    /// Só ao importar, em base64.
+    #[serde(default)]
+    arquivo: String,
+}
+
+/// Derivar a chave ocupa o processador por um instante; não pode segurar o vídeo.
+async fn a_parte<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(f).await.unwrap_or_else(|_| Err("A operação não terminou. Tente de novo.".into()))
 }
 
 impl Central {
@@ -286,6 +307,61 @@ impl Central {
         Ok(())
     }
 
+    async fn exportar(&self, corpo: &[u8]) -> Result<Vec<u8>, String> {
+        let p: PedidoCopia = serde_json::from_slice(corpo).map_err(|_| "Pedido inválido.")?;
+        let copia = {
+            let i = self.trava();
+            let cameras = i.cfg.cameras.iter().map(|c| Salvar { camera: c.clone(), senha: i.senhas.get(&c.id).cloned().unwrap_or_default() }).collect();
+            Copia { cameras, gravacao: i.cfg.gravacao.clone() }
+        };
+        if copia.cameras.is_empty() {
+            return Err("Não há câmeras cadastradas para exportar.".into());
+        }
+        let texto = serde_json::to_vec(&copia).map_err(|_| "Não foi possível montar o arquivo.")?;
+        a_parte(move || crate::copia::fechar(&texto, &p.senha)).await
+    }
+
+    /// Substitui todo o cadastro pelo do arquivo. Só mexe em algo depois de o arquivo inteiro ser conferido.
+    async fn importar(&self, corpo: &[u8]) -> Result<Resposta, String> {
+        let p: PedidoCopia = serde_json::from_slice(corpo).map_err(|_| "Pedido inválido.")?;
+        let arquivo = STANDARD.decode(&p.arquivo).map_err(|_| "Não foi possível ler o arquivo.")?;
+        let texto = a_parte(move || crate::copia::abrir(&arquivo, &p.senha)).await?;
+        let Copia { cameras, mut gravacao } =
+            serde_json::from_slice(&texto).map_err(|_| "O arquivo foi criado por uma versão diferente do DigiVigCam. Atualize o programa.")?;
+        // A pasta do outro computador pode não existir neste (outra unidade ou outro usuário).
+        let pasta_trocada = gravacao.pasta.as_ref().is_some_and(|p| !p.is_absolute() || std::fs::create_dir_all(p).is_err());
+        if pasta_trocada {
+            gravacao.pasta = None;
+        }
+        let cfg = Config { cameras: cameras.iter().map(|n| n.camera.clone()).collect(), gravacao };
+        cfg.validar()?;
+        let mut i = self.trava();
+        (self.gravar)(&cfg)?;
+        i.canais.clear();
+        // Os identificadores se repetem entre computadores: uma senha antiga não pode ir para uma câmera nova.
+        for a in std::mem::replace(&mut i.cfg, cfg).cameras {
+            if !cameras.iter().any(|n| n.camera.id == a.id && !n.senha.is_empty()) {
+                i.senhas.remove(&a.id);
+                self.cofre.apagar(a.id);
+            }
+        }
+        let (mut sem_senha, mut nao_guardadas) = (vec![], vec![]);
+        for n in &cameras {
+            let id = n.camera.id;
+            if n.senha.is_empty() {
+                sem_senha.push(&n.camera.nome);
+            } else if i.senhas.get(&id) != Some(&n.senha) {
+                if self.cofre.gravar(id, &n.senha).is_err() {
+                    self.cofre.apagar(id);
+                    nao_guardadas.push(&n.camera.nome);
+                }
+                i.senhas.insert(id, n.senha.clone());
+            }
+            self.ligar(&mut i, &n.camera, Fluxo::Secundario, true);
+        }
+        Ok(Resposta::json(json!({ "cameras": cameras.len(), "semSenha": sem_senha, "naoGuardadas": nao_guardadas, "pastaTrocada": pasta_trocada })))
+    }
+
     fn trocar_fluxo(&self, id: u32, fluxo: Fluxo) -> bool {
         let mut i = self.trava();
         let Some(cam) = i.cfg.cameras.iter().find(|c| c.id == id).cloned() else { return false };
@@ -305,6 +381,11 @@ impl Central {
                 Ok(()) => ok(),
                 Err(e) => Resposta::erro(400, &e),
             },
+            ("POST", ["api", "exportar"]) => match self.exportar(corpo).await {
+                Ok(b) => Resposta { codigo: 200, tipo: "application/octet-stream", corpo: b },
+                Err(e) => Resposta::erro(400, &e),
+            },
+            ("POST", ["api", "importar"]) => self.importar(corpo).await.unwrap_or_else(|e| Resposta::erro(400, &e)),
             ("GET", ["api", "busca"]) => match crate::busca::buscar().await {
                 Ok(l) => Resposta::json(json!(l)),
                 Err(e) => Resposta::erro(503, e),

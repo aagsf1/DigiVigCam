@@ -1,7 +1,7 @@
 // Abre o programa no Windows e confere tela, cadastro e cofre de senhas.
 // Uso: cargo build --features teste-janela && node tests/janela.mjs target/debug/digivigcam.exe
 import { execSync, spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -65,6 +65,20 @@ try {
     conferir('pasta e espaço das gravações', g.pasta.endsWith('\\DigiVigCam') && g.livreGb > 0, `${g.livreGb?.toFixed(1)} GB livres`);
     conferir('gravação contínua salva', (await ev("fetch('/api/gravacao/ajustes',{method:'POST',body:JSON.stringify({pasta:'',limiteGb:5,continuas:[telas[0].cam.id]})}).then(r=>r.status)")) === 200
       && /"limiteGb": 5/.test(readFileSync(join(process.env.APPDATA, 'DigiVigCam', 'config.json'), 'utf8')));
+    // Exporta pela tela, apaga o cadastro e traz tudo de volta do arquivo gravado no disco.
+    const copia = await ev(`(async()=>{document.querySelector('#copia-abrir').click();const f=document.querySelector('#exportar');
+      f.senha.value=f.repetida.value='frase de teste 1';f.requestSubmit();
+      for(let i=0;i<100&&!/gerado|problema/.test(f.querySelector('[role=status]').textContent+f.querySelector('[role=status]').className);i++)await new Promise(r=>setTimeout(r,200));
+      return f.querySelector('[role=status]').textContent})()`);
+    const arquivo = join(process.env.USERPROFILE, 'Downloads', copia?.match(/DigiVigCam-\S+\.digivigcam/)?.[0] ?? 'nenhum');
+    for (let i = 0; i < 20 && !existsSync(arquivo); i++) await espera(500);
+    conferir('arquivo exportado em Downloads', existsSync(arquivo), copia);
+    const bytes = existsSync(arquivo) ? readFileSync(arquivo) : Buffer.alloc(0);
+    conferir('arquivo não mostra nome, IP nem senha', bytes.length > 0 && !['Portão', '127.0.0.1', 'Ç@& #1'].some((t) => bytes.includes(t)));
+    await ev("fetch('/api/cameras',{method:'POST',body:'[]'}).then(r=>r.status)");
+    const importado = await ev(`fetch('/api/importar',{method:'POST',body:JSON.stringify({senha:'frase de teste 1',arquivo:'${bytes.toString('base64')}'})}).then(r=>r.text())`);
+    const volta = JSON.parse(await ev("fetch('/api/cameras').then(r=>r.text())"));
+    conferir('importação traz câmera e senha', volta[0]?.nome === 'Portão' && volta[0]?.temSenha === true && JSON.parse(importado).naoGuardadas?.length === 0, importado);
     await ev("fetch('/api/cameras',{method:'POST',body:'[]'}).then(r=>r.status)");
     ws.close();
   }
