@@ -4,11 +4,19 @@ A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma re
 
 ## 0.8.10 (2027-01-02)
 
-Feita com uma única mudança.
+Feita a partir da 0.8.9, com uma única mudança.
 
 - Novo: opção **Gravar o som** no cadastro de cada câmera, para as gravações pelo botão e contínuas. Vem desligada. O som vai para o arquivo como a câmera envia, em G.711, sem conversão: toca no VLC, mas pode ficar mudo em outros reprodutores.
 - Mudar a opção não interrompe o vídeo na tela; uma gravação em andamento continua em outro arquivo.
 - Se a câmera não tiver som em G.711, ou cair seguidamente ao enviá-lo, a gravação segue só com a imagem e mostra **(sem som)**.
+
+## 0.8.9 (2027-01-02)
+
+Feita a partir da 0.8.8, com uma única mudança.
+
+- Novo: o Windows **avisa quando uma câmera cai**, depois de 1 minuto sem sinal, e avisa de novo quando ela volta, também com o programa na bandeja. Quedas mais curtas, em que o programa reconecta sozinho, não geram aviso, e várias câmeras que caem juntas geram um só. Se a câmera estava gravando, o aviso diz que a gravação dela parou.
+- Ao pousar o mouse no ícone da bandeja, aparecem as câmeras que estão fora do ar.
+- Com a janela oculta, as câmeras que não gravam continuam sem transmitir vídeo. Para saber se estão no ar, o programa só confere, a cada 20 segundos, se a porta de vídeo delas atende, sem enviar usuário nem senha. Uma câmera travada que ainda atenda na rede só é percebida com a janela aberta ou gravando.
 
 ## 0.8.8 (2027-01-02)
 

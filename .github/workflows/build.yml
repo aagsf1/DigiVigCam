@@ -26,7 +26,14 @@ jobs:
       - run: cargo build --locked --features teste-janela
       - name: Abrir o programa e testar a janela
         run: node tests/janela.mjs target/debug/digivigcam.exe
-        timeout-minutes: 3
+        timeout-minutes: 5
+      - name: Guardar a foto do aviso de câmera fora do ar
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aviso
+          path: ${{ runner.temp }}/aviso.png
+          if-no-files-found: ignore
       - run: cargo build --release --locked
       - name: Instalar NSIS
         run: choco install nsis -y --no-progress

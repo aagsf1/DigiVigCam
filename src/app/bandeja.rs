@@ -1,11 +1,13 @@
 //! Ícone perto do relógio, e a garantia de que só um DigiVigCam roda por vez.
 use super::{inicio, Ev};
+use digivigcam::vigia::Aviso;
 use tao::event_loop::EventLoopProxy;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use windows::core::{w, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, LPARAM, WPARAM};
+use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Shell::{Shell_NotifyIconW, NIF_INFO, NIIF_INFO, NIIF_WARNING, NIM_MODIFY, NOTIFYICONDATAW};
 use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, FindWindowW, PostMessageW, RegisterWindowMessageW, ASFW_ANY};
 
 pub const ABRIR: &str = "DigiVigCam.Abrir";
@@ -49,6 +51,49 @@ pub fn criar(proxy: &EventLoopProxy<Ev>) -> Option<(TrayIcon, CheckMenuItem)> {
     let icone = Icon::from_resource(1, None).ok()?;
     let icone = TrayIconBuilder::new().with_tooltip("DigiVigCam").with_menu(Box::new(menu)).with_icon(icone).build().ok()?;
     Some((icone, iniciar))
+}
+
+/// Texto que aparece ao pousar o mouse no ícone. O Windows mostra até 127 caracteres.
+pub fn dica(gravando: bool, fora: &[String]) -> String {
+    let mut t = String::from(if gravando { "DigiVigCam: gravando" } else { "DigiVigCam" });
+    if !fora.is_empty() {
+        t += &format!("\nFora do ar: {}", fora.join(", "));
+    }
+    if t.encode_utf16().count() > 127 {
+        t = format!("{}\n{} câmeras fora do ar", t.lines().next().unwrap_or_default(), fora.len());
+    }
+    t
+}
+
+/// Copia o que couber, sempre com o zero no fim.
+fn copiar(destino: &mut [u16], texto: &str) {
+    let mut n = 0;
+    for c in texto.chars() {
+        if n + c.len_utf16() >= destino.len() {
+            break;
+        }
+        n += c.encode_utf16(&mut destino[n..]).len();
+    }
+    destino[n] = 0;
+}
+
+/// Notificação comum do Windows, ligada ao ícone da bandeja. Devolve se o Windows a aceitou.
+pub fn notificar(icone: &TrayIcon, aviso: &Aviso) -> bool {
+    let mut d = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: HWND(icone.window_handle() as _),
+        uFlags: NIF_INFO,
+        dwInfoFlags: if aviso.queda { NIIF_WARNING } else { NIIF_INFO },
+        ..Default::default()
+    };
+    copiar(&mut d.szInfoTitle, &aviso.titulo);
+    copiar(&mut d.szInfo, &aviso.texto);
+    // A tray-icon não informa o número que deu ao ícone, só que eles começam do zero ou do um.
+    (0..4).any(|n| {
+        d.uID = n;
+        // SAFETY: a estrutura vale durante a chamada.
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) }.as_bool()
+    })
 }
 
 pub fn unica() -> bool {

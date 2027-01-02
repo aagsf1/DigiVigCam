@@ -259,7 +259,7 @@ fn preparar(sessao: &Demuxed, q: VideoFrame, tem_formato: &mut bool, som: Option
 }
 
 /// Uma conexão, até cair ou ninguém mais querer gravar (`Ok`).
-async fn sessao(cam: &Camera, senha: &str, quero: &mut watch::Receiver<Quero>, tx: &mpsc::Sender<Item>, com_som: bool, estado: &Mutex<Estado>) -> Result<(), Falha> {
+async fn sessao(cam: &Camera, senha: &str, fila: &Fila, quero: &mut watch::Receiver<Quero>, tx: &mpsc::Sender<Item>, com_som: bool, estado: &Mutex<Estado>) -> Result<(), Falha> {
     let sem_resposta = Falha::Outra("Sem resposta da câmera.");
     let abertura = abrir_com_som(cam, Fluxo::Principal, senha, Transport::default(), com_som);
     let (mut s, som) = timeout(LIMITE, abertura).await.map_err(|_| sem_resposta)??;
@@ -278,6 +278,7 @@ async fn sessao(cam: &Camera, senha: &str, quero: &mut watch::Receiver<Quero>, t
             r = tokio::time::timeout_at(prazo, s.next()) => match r {
                 Ok(Some(Ok(CodecItem::VideoFrame(q)))) => {
                     prazo = tokio::time::Instant::now() + LIMITE;
+                    fila.sinal(Instant::now());
                     sincronia.chegou(false, q.timestamp().elapsed_secs());
                     if let Some(q) = preparar(&s, q, &mut tem_formato, som.as_ref()) {
                         // Disco travado por muito tempo: derruba a conexão em vez de ocupar memória sem limite.
@@ -325,7 +326,7 @@ async fn manter(cam: Camera, senha: String, fila: Arc<Fila>, mut quero: watch::R
         let com_som = cam.som && quedas < QUEDAS_COM_SOM;
         travar(&estado).mudo = cam.som && !com_som;
         let inicio = Instant::now();
-        let r = sessao(&cam, &senha, &mut quero, &tx, com_som, &estado).await;
+        let r = sessao(&cam, &senha, &fila, &mut quero, &tx, com_som, &estado).await;
         if com_som {
             quedas = if r.is_err() && inicio.elapsed() < SESSAO_CURTA { quedas + 1 } else { 0 };
         }

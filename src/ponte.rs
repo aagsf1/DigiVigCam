@@ -5,15 +5,19 @@ use crate::gravacao::{livre, ocupado, Disco, Gravador, Quero};
 use crate::onvif::Movimento;
 use crate::ptz::Ptz;
 use crate::video::{manter, Fila};
+use crate::vigia::{Aviso, Leitura, Vigia};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
+
+/// Intervalo entre os testes da porta das câmeras que estão sem vídeo e sem gravação.
+const TESTE_DA_PORTA: Duration = Duration::from_secs(20);
 
 const TELA: &str = include_str!("../ui/index.html");
 
@@ -32,6 +36,7 @@ struct Canal {
     tarefa: Option<JoinHandle<()>>,
     ptz: Option<Arc<Ptz>>,
     gravador: Option<Arc<Gravador>>,
+    porta_testada: Option<Instant>,
 }
 
 impl Drop for Canal {
@@ -57,6 +62,7 @@ pub struct Central {
     gravar: Gravar,
     pasta_padrao: PathBuf,
     disco: Arc<Disco>,
+    vigia: Mutex<(Vigia, Option<Instant>)>,
     rt: Handle,
 }
 
@@ -107,7 +113,7 @@ async fn a_parte<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send
 impl Central {
     pub fn nova(cfg: Config, cofre: Box<dyn Cofre>, gravar: Gravar, pasta_padrao: PathBuf, rt: Handle) -> Arc<Self> {
         let senhas = cfg.cameras.iter().filter_map(|c| Some((c.id, cofre.ler(c.id)?))).collect();
-        let c = Arc::new(Self { interno: Mutex::new(Interno { cfg, senhas, canais: HashMap::new(), pausado: false }), cofre, gravar, pasta_padrao, disco: Arc::default(), rt });
+        let c = Arc::new(Self { interno: Mutex::new(Interno { cfg, senhas, canais: HashMap::new(), pausado: false }), cofre, gravar, pasta_padrao, disco: Arc::default(), vigia: Mutex::default(), rt });
         let cams = c.trava().cfg.cameras.clone();
         for cam in cams {
             c.ligar(&mut c.trava(), &cam, Fluxo::Secundario, true);
@@ -125,7 +131,12 @@ impl Central {
         // Trocar só o vídeo não refaz a consulta de movimento.
         let ptz = anterior.as_ref().filter(|_| !login_novo).and_then(|c| c.ptz.clone());
         let ptz = ptz.or_else(|| Self::novo_ptz(i, cam));
-        let fila = anterior.as_ref().map(|c| c.fila.clone()).unwrap_or_default();
+        let fila = anterior.as_ref().map(|c| c.fila.clone()).unwrap_or_else(|| {
+            // O prazo para avisar que a câmera não responde conta a partir daqui.
+            let f = Arc::<Fila>::default();
+            f.sinal(Instant::now());
+            f
+        });
         // Trocar o vídeo da tela não interrompe a gravação; um cadastro novo a reinicia.
         let gravador = anterior.and_then(|c| c.gravador.clone());
         let gravador = if login_novo {
@@ -144,7 +155,7 @@ impl Central {
                 None
             }
         };
-        i.canais.insert(cam.id, Canal { fila, fluxo, tarefa, ptz, gravador });
+        i.canais.insert(cam.id, Canal { fila, fluxo, tarefa, ptz, gravador, porta_testada: None });
     }
 
     fn novo_gravador(&self, i: &Interno, cam: &Camera, fila: &Arc<Fila>, manual: bool) -> Option<Arc<Gravador>> {
@@ -171,9 +182,10 @@ impl Central {
         Quero { manual: false, continua: g.continuas.contains(&id), pasta: self.pasta_de(cfg), limite: u64::from(g.limite_gb) << 30 }
     }
 
-    /// A gravação só começa depois que o vídeo da tela provou o login; até lá, ele não pode parar.
+    /// A gravação só começa depois que o vídeo da tela provou o login; até lá, ele não pode parar. Numa câmera caída,
+    /// ele segue tentando até a imagem voltar.
     fn dispensavel(fila: &Fila, gravador: Option<&Gravador>) -> bool {
-        fila.login_aceito() || !gravador.is_some_and(Gravador::pedida)
+        !fila.caida() && (fila.login_aceito() || !gravador.is_some_and(Gravador::pedida))
     }
 
     /// Com a janela oculta, para o vídeo da tela que já não é necessário.
@@ -203,6 +215,41 @@ impl Central {
                 }
             }
         }
+    }
+
+    /// Chamada a cada poucos segundos. Devolve os avisos a mostrar e os nomes das câmeras fora do ar.
+    pub fn vigiar(&self, agora: Instant) -> (Vec<Aviso>, Vec<String>) {
+        let mut i = self.trava();
+        let mut v = self.vigia.lock().unwrap_or_else(|e| e.into_inner());
+        // O computador esteve suspenso: nenhuma câmera caiu por isso.
+        let suspenso = v.1.replace(agora).is_some_and(|a| agora.saturating_duration_since(a) > Duration::from_secs(30));
+        if suspenso {
+            v.0.recomecar();
+        }
+        let Interno { cfg, senhas, canais, .. } = &mut *i;
+        let mut leituras = vec![];
+        // Sem senha, o programa nem tenta conectar: não há o que vigiar.
+        for cam in cfg.cameras.iter().filter(|c| senhas.contains_key(&c.id)) {
+            let Some(c) = canais.get_mut(&cam.id) else { continue };
+            if suspenso {
+                c.fila.sinal(agora);
+            }
+            let gravacao = c.gravador.as_deref().is_some_and(Gravador::pedida);
+            let recusada = c.fila.login_recusado();
+            // Com a janela oculta, câmera que não grava fica sem conexão. Só confere se a porta do vídeo atende, sem login.
+            if c.tarefa.is_none() && !gravacao && !recusada && c.porta_testada.is_none_or(|t| agora.saturating_duration_since(t) >= TESTE_DA_PORTA) {
+                c.porta_testada = Some(agora);
+                let (fila, destino) = (c.fila.clone(), (cam.ip, cam.porta));
+                self.rt.spawn(async move {
+                    if let Ok(Ok(_)) = tokio::time::timeout(Duration::from_secs(5), tokio::net::TcpStream::connect(destino)).await {
+                        fila.sinal(agora);
+                    }
+                });
+            }
+            leituras.push(Leitura { id: cam.id, nome: cam.nome.trim().to_string(), silencio: c.fila.silencio(agora), recusada, gravacao });
+        }
+        let avisos = v.0.avaliar(agora, chrono::Local::now(), &leituras);
+        (avisos, leituras.into_iter().filter(|l| v.0.fora(l.id)).map(|l| l.nome).collect())
     }
 
     pub fn gravando(&self) -> bool {

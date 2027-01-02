@@ -12,3 +12,4 @@ pub mod sem_espera;
 pub mod som;
 pub mod teste;
 pub mod video;
+pub mod vigia;
