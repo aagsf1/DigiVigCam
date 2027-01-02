@@ -30,4 +30,5 @@ foreach ($j in $A::RootElement.FindAll([Windows.Automation.TreeScope]::Children,
   "  [$($j.Current.ClassName)] $($j.Current.Name)"
   foreach ($f in $j.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) { "    [$($f.Current.ClassName)] $($f.Current.Name)" }
 }
+foreach ($e in $A::RootElement.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.PropertyCondition]::new($A::ControlTypeProperty, $T::Edit))) { "  campo $($e.Current.AutomationId): $($e.Current.Name)" }
 exit 1

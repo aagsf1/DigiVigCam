@@ -12,7 +12,7 @@ Feita a partir da 0.8.12, com uma única mudança.
 
 Feita a partir da 0.8.11, com uma única mudança.
 
-- Novo: ao exportar as configurações, a janela **Salvar como** do Windows deixa **escolher a pasta e o nome do arquivo**. Ela começa em Downloads e depois lembra a última pasta usada. Cancelar não grava nada.
+- Novo: ao exportar as configurações, a janela **Salvar como** do Windows deixa **escolher a pasta e o nome do arquivo**. Ela começa em Downloads e depois lembra a última pasta usada. Cancelar não grava nada, e o vídeo e as gravações seguem com ela aberta.
 
 ## 0.8.11 (2027-01-02)
 
