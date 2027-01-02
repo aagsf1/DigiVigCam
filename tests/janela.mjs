@@ -79,7 +79,7 @@ try {
     conferir('pasta e espaço das gravações', g.pasta.endsWith('\\DigiVigCam') && g.livreGb > 0, `${g.livreGb?.toFixed(1)} GB livres`);
     conferir('gravação contínua salva', (await ev("fetch('/api/gravacao/ajustes',{method:'POST',body:JSON.stringify({pasta:'',limiteGb:5,continuas:[telas[0].cam.id]})}).then(r=>r.status)")) === 200
       && /"limiteGb": 5/.test(readFileSync(join(process.env.APPDATA, 'DigiVigCam', 'config.json'), 'utf8')));
-    // A câmera que nunca respondeu vira um aviso do Windows depois de 1 minuto.
+    // A câmera que nunca respondeu vira um aviso do Windows poucos segundos depois do prazo inicial.
     for (let i = 0; i < 160 && !(await ev('window.avisos?.length')); i++) await espera(500);
     const foto = join(process.env.RUNNER_TEMP ?? tmpdir(), 'aviso.png').replaceAll('\\', '/');
     await espera(1000);

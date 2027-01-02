@@ -26,7 +26,7 @@ enum Ev {
     AbrirGravacoes,
     /// Mostra a janela de novo.
     Mostrar,
-    /// Situação a cada poucos segundos: se há gravação, avisos novos e câmeras fora do ar.
+    /// Situação a cada segundo: se há gravação, avisos novos e câmeras fora do ar.
     Situacao(bool, Vec<Aviso>, Vec<String>),
     IniciarComWindows,
     Sair,
@@ -110,7 +110,7 @@ fn iniciar(oculto: bool) -> Result<(), String> {
         if p.send_event(Ev::Situacao(gravando, avisos, fora)).is_err() {
             return;
         }
-        std::thread::sleep(std::time::Duration::from_secs(5));
+        std::thread::sleep(std::time::Duration::from_secs(1));
     });
     // Sem o ícone não haveria como voltar à janela: nesse caso, o X encerra o programa.
     let mut icone = bandeja::criar(&proxy);
@@ -164,6 +164,7 @@ fn iniciar(oculto: bool) -> Result<(), String> {
         let _ = webview.set_visible(false);
     }
 
+    let mut dica = String::new();
     eventos.run(move |ev, _, fluxo| {
         // Mantém a janela, o WebView e o Tokio vivos enquanto o programa roda.
         let _ = (&webview, &rt);
@@ -189,7 +190,10 @@ fn iniciar(oculto: bool) -> Result<(), String> {
             }
             Event::UserEvent(Ev::Situacao(gravando, avisos, fora)) => {
                 if let Some((i, _)) = &icone {
-                    let _ = i.set_tooltip(Some(bandeja::dica(gravando, &fora)));
+                    let nova = bandeja::dica(gravando, &fora);
+                    if nova != dica && i.set_tooltip(Some(&nova)).is_ok() {
+                        dica = nova;
+                    }
                     for a in &avisos {
                         let _mostrado = bandeja::notificar(i, a);
                         #[cfg(feature = "teste-janela")]

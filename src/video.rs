@@ -410,6 +410,32 @@ async fn conectar(cam: &Camera, fluxo: Fluxo, senha: &str, fila: &Arc<Fila>) -> 
     }
 }
 
+/// Se a porta do vídeo aceita conexão. Não envia nada.
+pub(crate) async fn porta_atende(cam: &Camera, limite: Duration) -> bool {
+    matches!(timeout(limite, tokio::net::TcpStream::connect((cam.ip, cam.porta))).await, Ok(Ok(_)))
+}
+
+/// Espera antes de tentar de novo. Se a câmera sumiu da rede, tenta assim que ela reaparecer; se está na rede e recusa
+/// o vídeo, respeita a espera inteira, para não repetir o login à toa.
+pub(crate) async fn esperar(cam: &Camera, espera: Duration) {
+    const SONDA: Duration = Duration::from_secs(2);
+    let fim = Instant::now() + espera;
+    let mut sumiu = false;
+    loop {
+        let falta = fim.saturating_duration_since(Instant::now());
+        tokio::time::sleep(if falta.is_zero() { SONDA } else { falta.min(SONDA) }).await;
+        let acabou = Instant::now() >= fim;
+        if espera <= SONDA {
+            return;
+        }
+        if !porta_atende(cam, SONDA).await {
+            sumiu = true;
+        } else if sumiu || acabou {
+            return;
+        }
+    }
+}
+
 /// Mantém a câmera conectada, reconectando com espera crescente. Só termina se o login for recusado.
 pub async fn manter(cam: Camera, fluxo: Fluxo, senha: String, fila: Arc<Fila>) {
     let mut espera = 1;
@@ -449,7 +475,7 @@ pub async fn manter(cam: Camera, fluxo: Fluxo, senha: String, fila: Arc<Fila>) {
                 fila.so_principal.store(true, Ordering::Relaxed);
             }
         }
-        tokio::time::sleep(Duration::from_secs(espera)).await;
+        esperar(&cam, Duration::from_secs(espera)).await;
         espera = (espera * 2).min(if recebeu { 8 } else { 30 });
     }
 }

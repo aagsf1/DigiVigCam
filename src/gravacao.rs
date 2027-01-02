@@ -2,7 +2,7 @@
 use crate::config::{Camera, Fluxo};
 use crate::mp4::Mp4;
 use crate::som::{self, Sincronia};
-use crate::video::{abrir_com_som, Falha, Fila};
+use crate::video::{abrir_com_som, esperar, Falha, Fila};
 use futures_util::StreamExt;
 use retina::client::{Demuxed, Transport};
 use retina::codec::{CodecItem, ParametersRef, VideoFrame};
@@ -340,7 +340,7 @@ async fn manter(cam: Camera, senha: String, fila: Arc<Fila>, mut quero: watch::R
             }
             Err(Falha::Outra(t)) => {
                 travar(&estado).erro = Some(format!("Gravação interrompida. {t} Tentando de novo…"));
-                sleep(Duration::from_secs(3)).await;
+                esperar(&cam, Duration::from_secs(3)).await;
             }
         }
     }

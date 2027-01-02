@@ -2,6 +2,14 @@
 
 A versão do programa é a do `Cargo.toml` (X.Y.Z). Cada versão nova tem uma release com a tag `vX.Y.Z`; se a versão não mudar, o fluxo não publica outra release. Enquanto o primeiro número for 0, o programa está em teste.
 
+## 0.8.11 (2027-01-02)
+
+Feita a partir da 0.8.10, com uma única mudança.
+
+- Mudou: os avisos de câmera fora do ar ficaram **mais rápidos**: cerca de 20 segundos depois da queda, em vez de 1 minuto, e cerca de 10 segundos depois que a câmera volta a responder na rede. Com a janela oculta, a porta das câmeras que não gravam é conferida a cada 5 segundos, em vez de 20.
+- Uma câmera que sumiu da rede é reconectada assim que reaparece; antes, a espera entre as tentativas chegava a 30 segundos.
+- Nos primeiros 40 segundos depois de abrir o programa ou de o computador sair da suspensão, não há aviso de queda. A partir da terceira queda em 30 minutos, a volta só é avisada depois de 5 minutos no ar.
+
 ## 0.8.10 (2027-01-02)
 
 Feita a partir da 0.8.9.

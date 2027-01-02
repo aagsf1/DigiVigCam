@@ -4,7 +4,7 @@ use crate::config::{Camera, Config, Fluxo, Gravacao};
 use crate::gravacao::{livre, ocupado, Disco, Gravador, Quero};
 use crate::onvif::Movimento;
 use crate::ptz::Ptz;
-use crate::video::{manter, Fila};
+use crate::video::{manter, porta_atende, Fila};
 use crate::vigia::{Aviso, Leitura, Vigia};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,7 @@ use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
 /// Intervalo entre os testes da porta das câmeras que estão sem vídeo e sem gravação.
-const TESTE_DA_PORTA: Duration = Duration::from_secs(20);
+const TESTE_DA_PORTA: Duration = Duration::from_secs(5);
 
 const TELA: &str = include_str!("../ui/index.html");
 
@@ -217,12 +217,12 @@ impl Central {
         }
     }
 
-    /// Chamada a cada poucos segundos. Devolve os avisos a mostrar e os nomes das câmeras fora do ar.
+    /// Chamada a cada segundo. Devolve os avisos a mostrar e os nomes das câmeras fora do ar.
     pub fn vigiar(&self, agora: Instant) -> (Vec<Aviso>, Vec<String>) {
         let mut i = self.trava();
         let mut v = self.vigia.lock().unwrap_or_else(|e| e.into_inner());
         // O computador esteve suspenso: nenhuma câmera caiu por isso.
-        let suspenso = v.1.replace(agora).is_some_and(|a| agora.saturating_duration_since(a) > Duration::from_secs(30));
+        let suspenso = v.1.replace(agora).is_some_and(|a| agora.saturating_duration_since(a) > Duration::from_secs(15));
         if suspenso {
             v.0.recomecar();
         }
@@ -239,9 +239,9 @@ impl Central {
             // Com a janela oculta, câmera que não grava fica sem conexão. Só confere se a porta do vídeo atende, sem login.
             if c.tarefa.is_none() && !gravacao && !recusada && c.porta_testada.is_none_or(|t| agora.saturating_duration_since(t) >= TESTE_DA_PORTA) {
                 c.porta_testada = Some(agora);
-                let (fila, destino) = (c.fila.clone(), (cam.ip, cam.porta));
+                let (fila, destino) = (c.fila.clone(), cam.clone());
                 self.rt.spawn(async move {
-                    if let Ok(Ok(_)) = tokio::time::timeout(Duration::from_secs(5), tokio::net::TcpStream::connect(destino)).await {
+                    if porta_atende(&destino, Duration::from_secs(4)).await {
                         fila.sinal(agora);
                     }
                 });
